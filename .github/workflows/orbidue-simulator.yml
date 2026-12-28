@@ -8,7 +8,15 @@ permissions:
 
 jobs:
   simulator:
-    name: iPhone and Duo · Share Sheet and Files
+    name: ${{ matrix.device }} · Share Sheet and Files
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - device: iPhone-and-outer
+            tests: test01StandardJSON test03StandardCSV test05OuterCSV test07OuterJSON
+          - device: Duo-and-table
+            tests: test02DuoJSON test04DuoCSV test06TableJSON test08TableCSV
     runs-on: macos-26
     timeout-minutes: 38
     defaults:
@@ -82,10 +90,14 @@ jobs:
         timeout-minutes: 24
         run: |
           status=0
+          tests=()
+          for t in ${{ matrix.tests }}; do
+            tests+=("-only-testing:OrbidueUITests/Transfers/$t")
+          done
           xcodebuild test-without-building -project Orbidue.xcodeproj -scheme Orbidue \
             -configuration Debug -destination "platform=iOS Simulator,id=$SIM_ID" \
             -derivedDataPath "$RUNNER_TEMP/OrbidueBuild" -parallel-testing-enabled NO \
-            -only-testing:OrbidueUITests -resultBundlePath "$PWD/captures/Transfers.xcresult" \
+            "${tests[@]}" -resultBundlePath "$PWD/captures/Transfers.xcresult" \
             >captures/test.log 2>&1 || status=$?
           grep -E 'TRANSFER58|Test Case |Executed [0-9]+ test|error:|TEST (FAILED|SUCCEEDED)' captures/test.log \
             | cut -c1-650 | tail -65 || true
@@ -93,8 +105,8 @@ jobs:
             tail -12 captures/test.log | cut -c1-450
             exit "$status"
           fi
-          grep -Eq 'Executed [1-9][0-9]* tests?|Test [Cc]ase .*passed' captures/test.log || {
-            echo 'No completed test case found in Xcode output'
+          test "$(grep -c '^TRANSFER58 .* PASS named file' captures/test.log)" = 4 || {
+            echo 'Expected four verified UI round trips'
             exit 1
           }
 
@@ -120,7 +132,7 @@ jobs:
             echo "|---|---|"
             echo "| $BUILD_STATUS | $TEST_STATUS |"
             echo
-            echo 'See the workflow artifact for screenshots, text attachments, logs and the Xcode result bundle.'
+            echo 'See the workflow artifact for screenshots, text attachments, logs and the Xcode summary.'
             echo
             echo '~~~text'
             grep -E 'TRANSFER58|Test Case |Executed [0-9]+ test|error:' test.log 2>/dev/null | cut -c1-300 | tail -45 || true
@@ -134,7 +146,13 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: Orbidue-v58-arm64-transfers
-          path: SimulatorReview/captures
+          name: Orbidue-v58-arm64-${{ matrix.device }}
+          path: |
+            SimulatorReview/captures/*.log
+            SimulatorReview/captures/*.txt
+            SimulatorReview/captures/*.json
+            SimulatorReview/captures/attachments/*.txt
+            SimulatorReview/captures/attachments/*.json
+            SimulatorReview/captures/attachments/*.png
           retention-days: 7
           if-no-files-found: warn

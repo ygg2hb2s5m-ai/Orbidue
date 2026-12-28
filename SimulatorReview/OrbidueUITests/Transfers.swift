@@ -31,7 +31,8 @@ final class Transfers: XCTestCase {
                 let info = tree.components(separatedBy: "\n").filter {
                     $0.contains("label:") || $0.contains("identifier:")
                 }.map { $0.trimmingCharacters(in: .whitespaces) }
-                log("FAIL \(step) " + info.suffix(process === app ? 38 : 6).joined(separator: " / ").suffix(2600))
+                let labels = info.compactMap { $0.components(separatedBy: "label: '").dropFirst().first?.split(separator:"'").first }
+                log("FAIL \(step) " + labels.suffix(process === app ? 24 : 4).joined(separator: " / ").suffix(440))
             }
             throw Unavailable(step: step)
         }
@@ -49,23 +50,36 @@ final class Transfers: XCTestCase {
         func named(_ labels: [String], _ seconds: TimeInterval = 5, system: Bool = false) -> XCUIElement? {
             find(NSPredicate(format: "label IN %@ OR identifier IN %@", labels, labels), seconds: seconds, system: system)
         }
+        func row(_ title: String, timeout: TimeInterval) -> XCUIElement? {
+            find(NSPredicate(format: "label BEGINSWITH %@",title + " "), seconds:timeout)
+        }
+        func touch(_ title: String) throws {
+            guard let target = row(title, timeout:45) else { try fail("locate-" + title) }
+            // Let the sheet finish settling. Tap the actual CSS hit point, not
+            // the union frame of a scaled WebKit accessibility subtree.
+            Thread.sleep(forTimeInterval: 0.65)
+            let parts = target.label.split(separator:" ").suffix(2).compactMap { Double($0) }
+            guard parts.count == 2, parts.allSatisfy({$0 > 0 && $0 < 1}) else { try fail("coordinates") }
+            let rect = app.webViews.firstMatch.frame
+            let point = CGVector(dx:rect.minX+rect.width*CGFloat(parts[0]),dy:rect.minY+rect.height*CGFloat(parts[1]))
+            log("\(title) physical=(\(point.dx),\(point.dy)) accessibility=\(target.frame)")
+            app.coordinate(withNormalizedOffset:.zero).withOffset(point).tap()
+        }
         func launch(_ phase: String) throws {
             app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-test-" + phase]
             if pose != "standard" { app.launchArguments += ["-Duo", "-pose-" + pose] }
             app.launchEnvironment["ORBIT_TRANSFER_TEST"] = tag
             app.launch()
-            guard let entry = named(["Transfer " + phase], 32) else { try fail("open-" + phase) }
-            log("visible \(phase) \(entry.frame)")
-            entry.tap()
+            try touch("Transfer " + phase)
         }
         func file(_ seconds: TimeInterval) -> XCUIElement? {
             find(NSPredicate(format: "label BEGINSWITH[c] %@ OR identifier BEGINSWITH[c] %@",tag,tag),seconds: seconds, system:true)
         }
         log("start \(tag)")
         try launch(csv ? "export50" : "backup57")
-        let activity = NSPredicate(format:"label BEGINSWITH[c] 'Save to Files' OR identifier CONTAINS[c] 'SaveToFiles'")
-        var action = find(activity, seconds: 9, system: true)
-        if action == nil, let share = named(["Copy", "Share"], 2, system: true) {
+        let activity = NSPredicate(format:"label BEGINSWITH[c] 'Save to Files' OR label BEGINSWITH '存储到' OR label BEGINSWITH '儲存到' OR identifier CONTAINS[c] 'SaveToFiles'")
+        var action = find(activity, seconds: 40, system: true)
+        if action == nil, let share = named(["Copy", "Share", "拷贝"], 2, system: true) {
             share.swipeUp()
             action = find(activity, seconds: 5, system: true)
         }
@@ -73,22 +87,29 @@ final class Transfers: XCTestCase {
         log("share sheet open \(saveAction.label)")
         capture("share")
         saveAction.tap()
-        guard let save = named(["Save"], 14, system:true) else { try fail("save-dialog") }
-        if !save.isEnabled, let local = named(["On My iPhone"], 2, system:true) { local.tap() }
+        let localNames = ["DOC.sidebar.item.On My iPhone", "On My iPhone", "我的 iPhone"]
+        let saveNames = ["Save","存储","儲存","保存"]
+        // Fresh simulators start in Locations, with no save button yet.
+        guard let first = named(saveNames + localNames, 40, system:true) else { try fail("save-locations") }
+        if localNames.contains(first.label) || first.identifier.hasPrefix("DOC.sidebar.item.") {
+            first.tap()
+        }
+        guard let save = named(saveNames, 25, system:true) else { try fail("save-dialog") }
+        if !save.isEnabled, let local = named(localNames, 2, system:true) { local.tap() }
         capture("save-dialog")
         save.tap()
         let deadline = Date().addingTimeInterval(14)
         while save.exists && Date() < deadline { Thread.sleep(forTimeInterval: 0.3) }
         guard !save.exists else { try fail("save-dismiss") }
-        guard named(["Transfer " + (csv ? "export50" : "backup57")],12) != nil else { try fail("return-from-share") }
+        guard row("Transfer " + (csv ? "export50" : "backup57"), timeout:20) != nil else { try fail("return-from-share") }
         log("saved document and returned to app")
         app.terminate()
 
         try launch("import57")
-        if let choose = named(["Choose File","Choose Files","Browse…","Choose File…"],3,system:true) { choose.tap() }
-        var doc = file(8)
+        if let choose = named(["Choose File","Choose Files","Browse…","Choose File…","选取文件","選擇檔案"],4,system:true) { choose.tap() }
+        var doc = file(12)
         if doc == nil {
-            for label in ["Browse", "On My iPhone", "Recents"] {
+            for label in ["DOC.sidebar.item.On My iPhone", "Browse", "On My iPhone", "Recents"] {
                 if let location = named([label], 2, system:true) {
                     location.tap()
                     doc = file(3)
@@ -101,10 +122,10 @@ final class Transfers: XCTestCase {
         capture("open-dialog")
         target.tap()
         if let open = named(["Open"], 1, system:true), open.isEnabled { open.tap() }
-        guard let addEntry = named(["Confirm import"],16) else { try fail("file-preview") }
+        guard row("Confirm import", timeout:26) != nil else { try fail("file-preview") }
         capture("import-preview")
-        addEntry.tap()
-        guard named(["Verified transfer"],12) != nil else { try fail("verify-persisted-values") }
+        try touch("Confirm import")
+        guard row("Verified transfer", timeout:22) != nil else { try fail("verify-persisted-values") }
         log("PASS named file, amount, budget, membership, multiline Unicode note, cover, payment and refund")
         app.terminate()
     }

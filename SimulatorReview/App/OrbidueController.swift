@@ -213,6 +213,14 @@ private enum TransferFixture {
           addEventListener('load', () => {
             const q = s => document.querySelector(s);
             let step=0, retries=0;
+            // WebKit can report the union of transformed descendant frames.
+            // Pass the real hit point to XCTest only once the row is unobscured.
+            const mark=(el,label)=>{
+              const r=el.getBoundingClientRect(),x=r.left+r.width*0.5,y=r.top+r.height*0.5;
+              if(!el.contains(document.elementFromPoint(x,y)))return;
+              const value=label+' '+(x/innerWidth).toFixed(5)+' '+(y/innerHeight).toFixed(5);
+              if(el.getAttribute('aria-label')!==value)el.setAttribute('aria-label',value);
+            };
             const tick=setInterval(()=>{
               if (++retries>2400) clearInterval(tick);
               const ready=window.orbidueHost?.readiness();
@@ -226,21 +234,22 @@ private enum TransferFixture {
               if(empty){
                 const add=q('[data-do="tx57-add"]');
                 if(add && !add.hasAttribute('data-qa')){
-                  add.setAttribute('aria-label','Confirm import');
+
                   add.setAttribute('data-qa','1');add.scrollIntoView({block:'center'});
                 }
+                if(add)mark(add,'Confirm import');
                 const saved=JSON.parse(localStorage.getItem(key));
                 if(saved.full.items.length){
                   const item=saved.full.items[0],p=saved.full.paid[0],b=saved.books.find(b=>b.id===bookId);
                   const ok=saved.books.length===2 && saved.books.some(b=>b.id==='local') && b?.budget.USD===50000 && !b.included &&
                     saved.full.items.length===1 && item.name===title && item.note===note && item.first==='2024-01-31' &&
-                    item.paint==='moon4' && item.bookId===bookId && item.price===12345 && saved.full.paid.length===1 &&
-                    p.id===item.id && p.bookId===bookId && p.price===12345 && p.refunds?.length===1 &&
+                    item.unit==='USD' && item.paint==='moon4' && item.bookId===bookId && item.price===12345 && saved.full.paid.length===1 &&
+                    p.id===item.id && p.unit==='USD' && p.due==='2024-01-31' && p.paidOn===p.due && p.bookId===bookId && p.price===12345 && p.refunds?.length===1 &&
                     p.refunds[0].price===345 && p.refunds[0].refundId==='refund58' && p.refunds[0].date==='2024-02-01';
                   result=ok?'Verified transfer':'Ledger mismatch';
                 }
               }
-              if(control.getAttribute('aria-label')!==result)control.setAttribute('aria-label',result);
+              mark(control,result);
             },180);
           });
         })();
