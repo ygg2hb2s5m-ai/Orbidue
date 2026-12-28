@@ -1,4 +1,4 @@
-// Small bridge for the bundled demo. Shared navigation and storage for both v57 layouts.
+// Small bridge for the bundled demo. Shared navigation and storage for both v58 layouts.
 (() => {
   'use strict';
   const root = document.documentElement;
@@ -16,12 +16,42 @@
       return false;
     }
   };
+  let sharing = false, reportTimer, expiry;
+  const finishShare = status => {
+    if (!sharing) return;
+    sharing = false;
+    clearTimeout(expiry);
+    root.dataset.fileShare = status;
+    document.querySelectorAll('[data-file-pending]').forEach(el => {
+      el.removeAttribute('aria-busy');
+      el.removeAttribute('data-file-pending');
+      el.disabled = false;
+      if (status === 'completed') el.dataset.fileSaved = '';
+    });
+    reportTimer = setTimeout(() => {
+      document.querySelectorAll('[data-file-saved]').forEach(el => el.removeAttribute('data-file-saved'));
+    }, 2400);
+  };
   const shareFile = (filename, content, legacy = false) => {
     if (typeof filename !== 'string' || typeof content !== 'string' ||
         filename.startsWith('.') || /[\/:\\\p{Cc}\p{Cf}]/u.test(filename) ||
         !(filename.endsWith('.csv') || (!legacy && filename.endsWith('.json'))) ||
         new TextEncoder().encode(filename).length >= 220) return false;
-    return legacy ? send('exportCSV', {filename, csv: content}) : send('shareFile', {filename, content});
+    if (sharing) return true;
+    if (!(legacy ? send('exportCSV', {filename, csv: content}) : send('shareFile', {filename, content}))) return false;
+    clearTimeout(reportTimer);
+    sharing = true;
+    root.dataset.fileShare = 'pending';
+    const action = filename.endsWith('.csv') ? 'export50' : 'backup57';
+    document.querySelectorAll('[data-file-saved]').forEach(el => el.removeAttribute('data-file-saved'));
+    document.querySelectorAll('[data-do="' + action + '"]').forEach(el => {
+      el.dataset.filePending = '';
+      el.setAttribute('aria-busy', 'true');
+      el.disabled = true;
+    });
+    // Only the native completion handler may mark the handoff as successful.
+    expiry = setTimeout(() => finishShare('expired'), 300000);
+    return true;
   };
   const theme = document.querySelector('meta[name="theme-color"]');
   function updateAppearance() {
@@ -42,7 +72,7 @@
     });
   }
   window.orbidueHost = Object.freeze({
-    shareFile,
+    shareFile, finishShare,
     shareCSV(filename, csv) { return shareFile(filename, csv, true); },
     toggleTools() {
       root.toggleAttribute('data-focus');

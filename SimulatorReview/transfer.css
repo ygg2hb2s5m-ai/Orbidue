@@ -40,3 +40,7 @@
 /* Keep the file hints in the scaled row's accessibility frame on Duo. */
 #dc-phone .tx57-area .dc-line small{direction:ltr;unicode-bidi:isolate}
 #dc-phone .tx57-error:empty{display:none}
+
+#dc-phone .tx57-area .dc-line[data-file-saved] svg:last-child{display:none}
+#dc-phone .tx57-area .dc-line[data-file-saved]::after{content:"✓";font-size:17px;color:var(--dc-brand);flex:none}
+#dc-phone .tx57-preview .tx57-btn[data-file-saved]::after{content:" ✓";font-weight:650}

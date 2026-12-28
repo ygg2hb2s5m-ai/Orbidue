@@ -54,7 +54,10 @@ private final class TemporaryExport: Sendable {
             let legacy = action == "exportCSV"
             guard let text = body[legacy ? "csv" : "content"] as? String,
                   let name = body["filename"] as? String, !legacy || name.hasSuffix(".csv"),
-                  !preparingExport, owner.presentedViewController == nil else { return }
+                  !preparingExport, owner.presentedViewController == nil else {
+                owner.shareFinished(.cancelled)
+                return
+            }
             var output = name
             #if DEBUG && targetEnvironment(simulator)
             // Each UI test must select the exact document it just saved, even
@@ -77,17 +80,28 @@ private final class TemporaryExport: Sendable {
                 let export = try await Task.detached(priority: .userInitiated) {
                     try TemporaryExport(content, filename: filename)
                 }.value
-                guard let owner, owner.viewIfLoaded?.window != nil, owner.presentedViewController == nil else { return }
+                guard let owner else { return }
+                guard owner.viewIfLoaded?.window != nil, owner.presentedViewController == nil else {
+                    owner.shareFinished(.cancelled)
+                    return
+                }
                 let sheet = UIActivityViewController(activityItems: [export.file], applicationActivities: nil)
                 // Retain through the activity, including Save to Files. Cancelling,
                 // failing to present or dismissing the sheet releases the file.
-                sheet.completionWithItemsHandler = { [weak self, export] _, _, _, error in
-                    withExtendedLifetime(export) {}
-                    guard let error, (error as NSError).code != NSUserCancelledError else { return }
-                    Task { @MainActor in self?.report(error) }
+                sheet.completionWithItemsHandler = { [weak self, export] _, completed, _, error in
+                    Task { @MainActor in
+                        defer { withExtendedLifetime(export) {} }
+                        if let error, (error as NSError).code != NSUserCancelledError {
+                            self?.owner?.shareFinished(.failed)
+                            self?.report(error)
+                        } else {
+                            self?.owner?.shareFinished(completed && error == nil ? .completed : .cancelled)
+                        }
+                    }
                 }
                 owner.present(sheet, animated: true)
             } catch {
+                owner?.shareFinished(.failed)
                 report(error)
             }
         }

@@ -91,6 +91,13 @@ final class OrbidueController: UIViewController, WKNavigationDelegate, WKUIDeleg
         }
     }
 
+    enum ShareResult: String { case completed, cancelled, failed }
+
+    func shareFinished(_ result: ShareResult) {
+        guard isPage(web.url) else { return }
+        web.evaluateJavaScript("window.orbidueHost?.finishShare('\(result.rawValue)')")
+    }
+
     func updateAppearance(light: Bool, duo: Bool) {
         self.light = light
         view.backgroundColor = light ? daylight : (duo ? UIColor(red: 6/255, green: 7/255, blue: 17/255, alpha: 1) : backdrop)
@@ -249,6 +256,7 @@ private enum TransferFixture {
                   result=ok?'Verified transfer':'Ledger mismatch';
                 }
               }
+              if(!empty && document.documentElement.dataset.fileShare)result='System '+document.documentElement.dataset.fileShare;
               mark(control,result);
             },180);
           });

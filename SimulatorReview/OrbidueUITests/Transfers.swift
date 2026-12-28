@@ -78,7 +78,17 @@ final class Transfers: XCTestCase {
         log("start \(tag)")
         try launch(csv ? "export50" : "backup57")
         let activity = NSPredicate(format:"label BEGINSWITH[c] 'Save to Files' OR label BEGINSWITH '存储到' OR label BEGINSWITH '儲存到' OR identifier CONTAINS[c] 'SaveToFiles'")
-        var action = find(activity, seconds: 40, system: true)
+        var action = find(activity, seconds: 7, system: true)
+        if action == nil {
+            let button = csv ? "Transfer export50" : "Transfer backup57"
+            // Only retry a missed tap. Once the share begins the app switches
+            // to System pending, even if Files has a slow cold launch.
+            if row(button, timeout: 1) != nil, row("System", timeout: 1) == nil {
+                log("retry unhandled first tap")
+                try touch(button)
+            }
+            action = find(activity, seconds: 35, system: true)
+        }
         if action == nil, let share = named(["Copy", "Share", "拷贝"], 2, system: true) {
             share.swipeUp()
             action = find(activity, seconds: 5, system: true)
@@ -96,23 +106,26 @@ final class Transfers: XCTestCase {
         }
         guard let save = named(saveNames, 25, system:true) else { try fail("save-dialog") }
         if !save.isEnabled, let local = named(localNames, 2, system:true) { local.tap() }
+        let deadline = Date().addingTimeInterval(15)
+        while (!save.isEnabled || !save.isHittable) && Date() < deadline { Thread.sleep(forTimeInterval: 0.3) }
+        guard save.isEnabled && save.isHittable else { try fail("save-unavailable") }
         capture("save-dialog")
         save.tap()
-        let deadline = Date().addingTimeInterval(14)
-        while save.exists && Date() < deadline { Thread.sleep(forTimeInterval: 0.3) }
-        guard !save.exists else { try fail("save-dismiss") }
-        guard row("Transfer " + (csv ? "export50" : "backup57"), timeout:20) != nil else { try fail("return-from-share") }
-        log("saved document and returned to app")
+        // Dismissing a remote sheet does not guarantee the copy finished.
+        guard row("System completed", timeout:50) != nil else { try fail("system-completion") }
+        log("UIActivityViewController confirmed completion")
+        Thread.sleep(forTimeInterval: 1.0)
+        capture("completed")
         app.terminate()
 
         try launch("import57")
         if let choose = named(["Choose File","Choose Files","Browse…","Choose File…","选取文件","選擇檔案"],4,system:true) { choose.tap() }
         var doc = file(12)
         if doc == nil {
-            for label in ["DOC.sidebar.item.On My iPhone", "Browse", "On My iPhone", "Recents"] {
-                if let location = named([label], 2, system:true) {
+            for label in ["DOC.sidebar.item.On My iPhone", "Browse", "DOC.sidebar.item.On My iPhone"] {
+                if let location = named([label], 3, system:true) {
                     location.tap()
-                    doc = file(3)
+                    doc = file(label == "Browse" ? 4 : 15)
                     if doc != nil { break }
                 }
             }
