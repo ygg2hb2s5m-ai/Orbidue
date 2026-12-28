@@ -5,6 +5,118 @@
 	};
 	objectVersion = 56;
 	objects = {
+		8A628D958FA9C76281C9136D = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = Transfers.swift;
+			sourceTree = "<group>";
+		};
+		A558219CE499212947EF149F = {
+			isa = PBXGroup;
+			children = (8A628D958FA9C76281C9136D,);
+			path = OrbidueUITests;
+			sourceTree = "<group>";
+		};
+		35E947ADC6D6DEC1E86BC763 = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.cfbundle;
+			includeInIndex = 0;
+			path = OrbidueUITests.xctest;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		4ECB816855BBF669042EE327 = {
+			isa = PBXBuildFile;
+			fileRef = 8A628D958FA9C76281C9136D;
+		};
+		225051C04B9F5A996C2BC2E3 = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 48B9A681732A451C0DC6DD51;
+			proxyType = 1;
+			remoteGlobalIDString = AE480BA406087437467093BD;
+			remoteInfo = Orbidue;
+		};
+		D5E5DF6DBD7BA35221FEB3BA = {
+			isa = PBXTargetDependency;
+			target = AE480BA406087437467093BD;
+			targetProxy = 225051C04B9F5A996C2BC2E3;
+		};
+		7A13A4BA0F6468F601C6019F = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (4ECB816855BBF669042EE327,);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5ACCDAC48C09562F8EF6D6E1 = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		29E8ADFFEBBE72698D34D196 = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AEBB58E70E7EB6A947482929 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 58;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.orbidue.interactive.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = 1;
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				TEST_TARGET_NAME = Orbidue;
+			};
+			name = Debug;
+		};
+		42BE57A07329C5A9BB9E91CF = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 58;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.orbidue.interactive.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = 1;
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				TEST_TARGET_NAME = Orbidue;
+			};
+			name = Release;
+		};
+		000B1051A1D588E3141CCA18 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (AEBB58E70E7EB6A947482929, 42BE57A07329C5A9BB9E91CF,);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		C24F9A77D6A3A593FB60759E = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 000B1051A1D588E3141CCA18;
+			buildPhases = (7A13A4BA0F6468F601C6019F, 5ACCDAC48C09562F8EF6D6E1, 29E8ADFFEBBE72698D34D196,);
+			buildRules = ();
+			dependencies = (D5E5DF6DBD7BA35221FEB3BA,);
+			name = OrbidueUITests;
+			productName = OrbidueUITests;
+			productReference = 35E947ADC6D6DEC1E86BC763;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 		3F977161856419C9F1E0F9D8 = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
@@ -51,6 +163,7 @@
 			isa = PBXGroup;
 			children = (
 				4B13A4063124E697E1B1AE68,
+				35E947ADC6D6DEC1E86BC763,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -106,6 +219,7 @@
 			isa = PBXGroup;
 			children = (
 				D3589AC0F8171AFD592FF2FF,
+				A558219CE499212947EF149F,
 				CE41FB2737AD4B3D9F037FF4,
 				E8F001A1A7AFDF9D32E624B1,
 				C736F7FD15DEC957FBE3EB41,
@@ -181,7 +295,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 53;
+				CURRENT_PROJECT_VERSION = 58;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = App/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -206,7 +320,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 53;
+				CURRENT_PROJECT_VERSION = 58;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = App/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -316,6 +430,10 @@
 				LastUpgradeCheck = 1500;
 				LastSwiftUpdateCheck = 1500;
 				TargetAttributes = {
+					C24F9A77D6A3A593FB60759E = {
+						CreatedOnToolsVersion = 15.0;
+						TestTargetID = AE480BA406087437467093BD;
+					};
 					AE480BA406087437467093BD = {
 						CreatedOnToolsVersion = 15.0;
 					};
@@ -337,6 +455,7 @@
 			projectRoot = "";
 			targets = (
 				AE480BA406087437467093BD,
+				C24F9A77D6A3A593FB60759E,
 			);
 		};
 	};

@@ -69,3 +69,16 @@ entry = web / "index.html"
 header = entry.read_text().replace("connect-src https://api.web3forms.com/submit;", "connect-src 'none';")
 assert "connect-src 'none';" in header
 entry.write_text(header)
+
+# Limit the review branch to the exchange code. App art, navigation and
+# billing use the hash-pinned public bundle, without network feedback.
+lines = js.splitlines(keepends=True)
+for change in reversed(json.loads(Path("transfer-changes.json").read_text())):
+    lines[change["start"]:change["end"]] = [change["new"]]
+code = "".join(lines)
+assert "const transfer57" in code and "function export50()" not in code
+(web / "Orbidue.js").write_text(code)
+(web / "Host.js").write_text(Path("transfer-host.js").read_text())
+with (web / "Host.css").open("a") as css:
+    css.write("\n" + Path("transfer.css").read_text())
+print("Transfer test overlay ready", flush=True)

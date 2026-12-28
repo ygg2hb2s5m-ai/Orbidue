@@ -1,5 +1,7 @@
-# Orbidue v53 Apple Silicon review
+# Orbidue transfer checks on iPhone Simulator
 
-The branch-only workflow verifies public demo assets and the assembled web files against the original v53 archive, then disables feedback. It builds the unmodified Duo controller for arm64 and adds a test bridge to a separate standard-scheme build.
+The QA branch builds the public hash-verified review interface plus the ledger import, export and system sharing changes. It omits the new cover artwork and disables feedback. XCUITest drives the standard iPhone and the three Duo layouts on one Apple Silicon iPhone simulator. Duo is a simulated layout.
 
-A single iPhone Simulator session exercises both layouts via their visible controls, checks the synthetic entry after the round trip, and requests a landscape rotation. Captures come from WKWebView on the simulator and exclude system chrome. The last view includes the test entry. No user data, application bundle or complete artwork library is uploaded as an artifact.
+Each test uses a disposable website data store, one excluded test ledger, a multilingual note and a partially refunded payment. The app opens the actual iOS share sheet, saves a tagged document using Files, then restarts with a blank test ledger. The picker must return that document and the restored values must match. The tests do not send messages to anyone or access cloud accounts. A missing system action fails the test.
+
+To repeat locally use a clean iPhone Simulator. Run the assembly step and copy icons as in the workflow, then test the Orbidue shared scheme. The file picker tests create tagged documents in the simulator.

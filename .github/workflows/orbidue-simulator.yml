@@ -1,38 +1,140 @@
-name: Orbidue 53 on Apple Silicon with WebKit capture
+name: Orbidue 58 · iPhone file transfers
 on:
   push:
-    branches: [qa/orbidue-iphone-duo-53]
+    branches: [qa/orbidue-file-transfer-58]
+
 permissions:
   contents: read
+
 jobs:
   simulator:
-    name: iPhone Simulator on Apple Silicon
+    name: iPhone and Duo · Share Sheet and Files
     runs-on: macos-26
-    timeout-minutes: 55
+    timeout-minutes: 38
     defaults:
       run:
+        shell: bash
         working-directory: SimulatorReview
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Require arm64 and verify the v53 bundle
+
+      - name: Prepare the shared app and boot the newest available iPhone
         run: |
-          test "$(uname -m)" = arm64
-          xcodebuild -version
-          cp -R ../SubLedger/Assets.xcassets/AppIcon.appiconset Assets.xcassets/
+          mkdir -p captures
           python3 -u assemble_web.py
-      - name: Build Orbidue Duo for arm64
-        run: python3 -u verify_simulator.py build
-      - name: Build separate instrumented Orbidue target for arm64
-        run: python3 -u verify_simulator.py probe-build
-      - name: Verify four layouts, saved record handoff and landscape in one Simulator session
-        run: python3 -u verify_simulator.py drive
-      - name: Save simulator screenshots and results
+          node --check Web/Orbidue.js
+          test "$(uname -m)" = arm64
+          xcodebuild -version | tee captures/xcode.txt
+          cp -R ../SubLedger/Assets.xcassets/AppIcon.appiconset Assets.xcassets/
+          python3 -u - <<'PY'
+          import json, os, re, subprocess as sp
+          from pathlib import Path
+
+          sim = ["xcrun", "simctl"]
+          devices = json.loads(sp.check_output(sim + ["list", "devices", "available", "-j"]))["devices"]
+          choices = []
+          for runtime, phones in devices.items():
+              match = re.search(r"\.iOS-([0-9-]+)$", runtime)
+              if not match:
+                  continue
+              version = tuple(map(int, match[1].split("-")))
+              for phone in phones:
+                  name = phone["name"]
+                  if name.startswith("iPhone") and phone.get("isAvailable", True):
+                      choices.append((version, "Pro Max" in name, name, phone["udid"]))
+          if not choices:
+              raise SystemExit("No available iPhone simulator for the selected Xcode")
+          version, _, name, udid = max(choices)
+          device = name + " · iOS " + ".".join(map(str, version)) + " · arm64"
+          print(device, udid)
+          Path("captures/device.txt").write_text(device + "\n")
+          with open(os.environ["GITHUB_ENV"], "a") as env:
+              print("SIM_ID=" + udid, file=env)
+          with open("captures/boot.log", "w") as log:
+              for attempt in range(2):
+                  try:
+                      sp.run(sim + ["bootstatus", udid, "-b"], stdout=log, stderr=sp.STDOUT, timeout=160, check=True)
+                      break
+                  except (sp.TimeoutExpired, sp.CalledProcessError):
+                      if attempt:
+                          print(Path(log.name).read_text()[-1400:])
+                          raise
+                      print("Retrying simulator boot")
+                      sp.run(sim + ["shutdown", udid], stdout=log, stderr=sp.STDOUT, timeout=45)
+          PY
+
+      - name: Build the app and UI tests
+        id: build
+        run: |
+          xcodebuild build-for-testing -project Orbidue.xcodeproj -scheme Orbidue \
+            -configuration Debug -destination "platform=iOS Simulator,id=$SIM_ID" \
+            -derivedDataPath "$RUNNER_TEMP/OrbidueBuild" -parallel-testing-enabled NO \
+            >captures/build.log 2>&1 || {
+              grep -iE 'error:|failed|warning:' captures/build.log | cut -c1-550 | tail -24 || true
+              exit 1
+            }
+          tail -3 captures/build.log
+
+      - name: Test JSON and CSV with the iOS Share Sheet and Files
+        id: transfers
+        timeout-minutes: 24
+        run: |
+          status=0
+          xcodebuild test-without-building -project Orbidue.xcodeproj -scheme Orbidue \
+            -configuration Debug -destination "platform=iOS Simulator,id=$SIM_ID" \
+            -derivedDataPath "$RUNNER_TEMP/OrbidueBuild" -parallel-testing-enabled NO \
+            -only-testing:OrbidueUITests -resultBundlePath "$PWD/captures/Transfers.xcresult" \
+            >captures/test.log 2>&1 || status=$?
+          grep -E 'TRANSFER58|Test Case |Executed [0-9]+ test|error:|TEST (FAILED|SUCCEEDED)' captures/test.log \
+            | cut -c1-650 | tail -65 || true
+          if [ "$status" -ne 0 ]; then
+            tail -12 captures/test.log | cut -c1-450
+            exit "$status"
+          fi
+          grep -Eq 'Executed [1-9][0-9]* tests?|Test [Cc]ase .*passed' captures/test.log || {
+            echo 'No completed test case found in Xcode output'
+            exit 1
+          }
+
+      - name: Collect UI attachments and summarize results
+        if: always()
+        env:
+          BUILD_STATUS: ${{ steps.build.outcome }}
+          TEST_STATUS: ${{ steps.transfers.outcome }}
+        run: |
+          mkdir -p captures
+          cd captures
+          if [ -d Transfers.xcresult ]; then
+            xcrun xcresulttool get test-results summary --path Transfers.xcresult >summary.json || true
+            xcrun xcresulttool export attachments --path Transfers.xcresult --output-path attachments \
+              >extract.log 2>&1 || tail -6 extract.log
+          fi
+          {
+            echo '## Orbidue 58 · File transfer tests'
+            echo
+            cat device.txt xcode.txt 2>/dev/null || true
+            echo
+            echo "| Build | Simulator tests |"
+            echo "|---|---|"
+            echo "| $BUILD_STATUS | $TEST_STATUS |"
+            echo
+            echo 'See the workflow artifact for screenshots, text attachments, logs and the Xcode result bundle.'
+            echo
+            echo '~~~text'
+            grep -E 'TRANSFER58|Test Case |Executed [0-9]+ test|error:' test.log 2>/dev/null | cut -c1-300 | tail -45 || true
+            echo '~~~'
+          } >>"$GITHUB_STEP_SUMMARY"
+          if [ -n "${SIM_ID:-}" ]; then
+            xcrun simctl io "$SIM_ID" screenshot final.png >/dev/null 2>&1 || true
+          fi
+
+      - name: Save logs, screenshots, text and Xcode results
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: Orbidue-v53-arm64-WebKit
+          name: Orbidue-v58-arm64-transfers
           path: SimulatorReview/captures
           retention-days: 7
           if-no-files-found: warn

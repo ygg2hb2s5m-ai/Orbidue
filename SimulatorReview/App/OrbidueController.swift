@@ -35,6 +35,9 @@ final class OrbidueController: UIViewController, WKNavigationDelegate, WKUIDeleg
         config.userContentController.addUserScript(WKUserScript(
             source: startup, injectionTime: .atDocumentStart, forMainFrameOnly: true
         ))
+        #if DEBUG && targetEnvironment(simulator)
+        TransferFixture.install(in: config, arguments: args)
+        #endif
         bridge.owner = self
         config.userContentController.add(bridge, name: "orbidue")
         web = WKWebView(frame: .zero, configuration: config)
@@ -182,3 +185,67 @@ final class OrbidueController: UIViewController, WKNavigationDelegate, WKUIDeleg
         present(alert, animated: true)
     }
 }
+
+#if DEBUG && targetEnvironment(simulator)
+/// Use the real bridge and document UI with disposable local data. Nothing
+/// enters the user's website data store, even when run from Xcode manually.
+private enum TransferFixture {
+    static func install(in config: WKWebViewConfiguration, arguments: [String]) {
+        guard let phase = ["backup57", "export50", "import57"].first(where: { arguments.contains("-test-" + $0) }) else { return }
+        let pose = ["regular", "compact", "table"].first(where: { arguments.contains("-pose-" + $0) }) ?? "standard"
+        config.websiteDataStore = .nonPersistent()
+        let seed = #"""
+        (() => {
+          const phase = '\#(phase)', pose = '\#(pose)';
+          const key = 'orbidue.simulator.1.29.books.v1';
+          const empty = phase === 'import57';
+          const bookId = 'traveller', title = 'Orbit, "月" 🌌', note = 'first\nline, "two"';
+          const record = {id:'ticket',name:title,price:12345,unit:'USD',group:'生活服务',paint:'moon4',bookId};
+          const books = [{id:'local',type:'planet',customName:'Local',included:true,budget:{}}];
+          if (!empty) books.push({id:bookId,type:'moon',customName:'Voyage',included:false,budget:{USD:50000}});
+          const full = {ver:3,mode:'dark',tab:'deck',order:'due',hero:'',leadTime:'09:00',reduced:true,hidden:false,budget:{},family:{},
+            items:empty?[]:[{...record,lead:-1,period:'m',first:'2024-01-31',note}],
+            paid:empty?[]:[{...record,due:'2024-01-31',paidOn:'2024-01-31',refunds:[{date:'2024-02-01',price:345,refundId:'refund58'}]}]};
+          localStorage.setItem(key, JSON.stringify({v:1,books,deck:'all',full}));
+          localStorage.setItem('orbidue.simulator.preferences.v2',JSON.stringify({appLanguage:'en'}));
+          // Only navigate to Settings. XCTest must tap the actual export, file
+          // input and confirmation buttons. No file or bridge response is stubbed.
+          addEventListener('load', () => {
+            const q = s => document.querySelector(s);
+            let step=0, retries=0;
+            const tick=setInterval(()=>{
+              if (++retries>2400) clearInterval(tick);
+              const ready=window.orbidueHost?.readiness();
+              if(!ready?.ready || ready.pose!==pose) return;
+              if(step===0){q('#dc-tabs [data-tab=prefs]')?.click();step++;return}
+              if(step===1){const row=q('[data-do="dp-group:ledger"]');if(row){row.click();step++}return}
+              const control=q('[data-do="'+phase+'"]');
+              if(!control)return;
+              if(step===2){control.scrollIntoView({block:'center'});step++}
+              let result='Transfer '+phase;
+              if(empty){
+                const add=q('[data-do="tx57-add"]');
+                if(add && !add.hasAttribute('data-qa')){
+                  add.setAttribute('aria-label','Confirm import');
+                  add.setAttribute('data-qa','1');add.scrollIntoView({block:'center'});
+                }
+                const saved=JSON.parse(localStorage.getItem(key));
+                if(saved.full.items.length){
+                  const item=saved.full.items[0],p=saved.full.paid[0],b=saved.books.find(b=>b.id===bookId);
+                  const ok=saved.books.length===2 && saved.books.some(b=>b.id==='local') && b?.budget.USD===50000 && !b.included &&
+                    saved.full.items.length===1 && item.name===title && item.note===note && item.first==='2024-01-31' &&
+                    item.paint==='moon4' && item.bookId===bookId && item.price===12345 && saved.full.paid.length===1 &&
+                    p.id===item.id && p.bookId===bookId && p.price===12345 && p.refunds?.length===1 &&
+                    p.refunds[0].price===345 && p.refunds[0].refundId==='refund58' && p.refunds[0].date==='2024-02-01';
+                  result=ok?'Verified transfer':'Ledger mismatch';
+                }
+              }
+              if(control.getAttribute('aria-label')!==result)control.setAttribute('aria-label',result);
+            },180);
+          });
+        })();
+        """#
+        config.userContentController.addUserScript(WKUserScript(source: seed, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    }
+}
+#endif
