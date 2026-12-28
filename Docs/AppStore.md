@@ -1,6 +1,12 @@
 # Orbidue App Store handoff
 
-Orbidue 1.30.1 (build 51) targets iPhone. The project sets the minimum OS to iOS 14.0. The publishing team handles distribution signing, TestFlight, and App Store submission.
+Orbidue 1.0.0 (build 51) targets iPhone. The project sets the minimum OS to iOS 14.0. The publishing team handles distribution signing, TestFlight, and App Store submission.
+
+## Version policy
+
+The public version stays at **1.0.0** until the project owner explicitly requests a change. Keep the app and widget in sync across Debug and Release. Routine changes to code, documentation, and previews keep this version. The internal build number and the ledger file format are independent.
+
+The [version file](../VERSION) defines the public version. Run `python3 tests/check_version.py` from the repository root to check the Xcode settings, bundle metadata, and documentation.
 
 ## English store listing
 
@@ -11,7 +17,7 @@ Orbidue 1.30.1 (build 51) targets iPhone. The project sets the minimum OS to iOS
 | Subtitle | Renewals, budgets & reminders |
 | Category | Finance |
 | Keywords | renewal,reminders,expenses,budget,trial,billing,calendar,membership,payment,recurring,ledger |
-| Version | 1.30.1 |
+| Version | 1.0.0 |
 
 See which subscriptions renew next, how much you still owe and what you could save by changing a plan. Start with one card, a service from the directory or a receipt you select. Orbidue reads images and PDF bills on your iPhone and lets you check the details before saving.
 
@@ -29,7 +35,7 @@ See which subscriptions renew next, how much you still owe and what you could sa
 
 Orbidue works offline for local tracking. You select the receipts or enter your subscription details. Apple and your service providers handle billing, changes and cancellations.
 
-## What's new in 1.30.1
+## Highlights of 1.0.0
 
 - See every quick-fill suggestion without scrolling sideways. Card prices keep their contrast as the card opens.
 - Choose a language, a currency for totals and a default currency for new subscriptions separately.
@@ -213,7 +219,7 @@ Before distribution, inspect the app's generated App Intents metadata and locali
 
 ## Build and device compatibility
 
-The [iPhone workflow](https://github.com/ygg2hb2s5m-ai/subledger-ios/actions/workflows/ios.yml) runs ledger and encryption tests, builds the simulator app, and checks the unsigned archive. It checks the version, deployment target, iPhone device family, embedded widget and 13 app localizations. Download `SubLedger-unsigned-archive` for release handoff and `SubLedger-iPhone-screenshot` for simulator captures. The workflow checks **Compare months** in Simplified Chinese and expands a subscription in Arabic. Automatic runs capture still images only. Keep the optional manual recording input off unless a recording is requested. Simulator tests cannot establish CloudKit provisioning, biometric behavior, notification delivery or real-device performance.
+The [iPhone workflow](https://github.com/ygg2hb2s5m-ai/Orbidue/actions/workflows/ios.yml) runs ledger and encryption tests, builds the simulator app, and checks the unsigned archive. It checks the version, deployment target, iPhone device family, embedded widget and 13 app localizations. Download `SubLedger-unsigned-archive` for release handoff and `SubLedger-iPhone-screenshot` for simulator captures. The workflow checks **Compare months** in Simplified Chinese and expands a subscription in Arabic. Automatic runs capture still images only. Keep the optional manual recording input off unless a recording is requested. Simulator tests cannot establish CloudKit provisioning, biometric behavior, notification delivery or real-device performance.
 
 - **Device matrix.** Run the signed build on the oldest supported small-screen iPhone available, an iPhone SE, a current 60 Hz iPhone and a ProMotion iPhone. Check launch time, frame pacing, memory and thermal behavior with Instruments while scrolling hundreds of cards, switching covers, dissolving a card, scanning a PDF, syncing a photo-heavy ledger and restoring a large backup. Repeat with Low Power Mode, Reduce Motion, landscape, Dynamic Type, VoiceOver and Arabic layout. Record device, OS and measurements. The app requests up to 120 Hz where supported. Measure actual frame pacing under load.
 - **Accessibility and languages.** Check all 13 app languages on a compact phone at standard and accessibility text sizes. Try the longest service names, dates and amounts. Check the Arabic reading order and mirrored navigation, VoiceOver labels and actions for each total and calendar date, Differentiate Without Color, increased contrast, reduced transparency and Reduce Motion. Confirm that payment states remain distinguishable by shape or text.
@@ -225,7 +231,7 @@ The [iPhone workflow](https://github.com/ygg2hb2s5m-ai/subledger-ios/actions/wor
 ## Publisher checklist
 
 1. Confirm availability of the localized display names, the registered bundle identifier, app record, supported devices, and available build number. [Create an app record](https://developer.apple.com/help/app-store-connect/create-an-app-record/add-a-new-app/)
-2. Verify the Home Screen icon, launch screen and display name in each language. Simplified and Traditional Chinese share the same localized name. Test in-place updates from Duefold and Orbidue 1.28 and 1.29 on small and large iPhones. Verify that the previous display currency survives the upgrade, including when it previously followed the app language. Check first launch, card editing and reordering, bill review, savings calculations, partial payments, refunds, notification actions, accessibility, and restoring older backups.
+2. Verify the Home Screen icon, launch screen and display name in each language. Simplified and Traditional Chinese share the same localized name. Test migration from earlier Duefold and Orbidue development builds on small and large iPhones. Verify that the previous display currency survives the upgrade, including when it previously followed the app language. Check first launch, card editing and reordering, bill review, savings calculations, partial payments, refunds, notification actions, accessibility, and restoring older backups.
 3. Build and sign the distribution archive with the required toolchain. Upload it, review the processed metadata, and distribute to internal TestFlight testers. [Upload builds](https://developer.apple.com/help/app-store-connect/manage-builds/upload-builds/)
 4. Publish `privacy.html`, `support.html`, and `support.css` together on a public HTTPS site. Add the publisher's support and privacy contact details. Set the Privacy Policy and Support URLs in App Store Connect.
 5. Complete the age rating, export compliance, privacy details, and review contact fields. Review the optional rate request and jsDelivr’s data practices when completing the [app privacy details](https://developer.apple.com/app-store/app-privacy-details/).
