@@ -7,8 +7,8 @@ permissions:
 jobs:
   simulator:
     name: Metal + CA · v63 · four layouts · ARM64
-    runs-on: macos-15
-    timeout-minutes: 18
+    runs-on: macos-26
+    timeout-minutes: 22
     defaults:
       run:
         shell: bash
@@ -30,6 +30,12 @@ jobs:
         timeout-minutes: 5
         run: |
           xcrun -sdk iphonesimulator metal --version || xcodebuild -downloadComponent MetalToolchain
+      - name: Build the simulator binary
+        run: |
+          xcodebuild build -project Orbidue.xcodeproj -scheme Orbidue -configuration Debug -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=YES -derivedDataPath "$RUNNER_TEMP/OrbidueBuild" >captures/build.log 2>&1 || {
+            grep -iE 'error:|failed|warning:' captures/build.log | cut -c1-550 | tail -24 || true
+            exit 1
+          }
       - name: Boot an iPhone simulator
         run: |
           cp -R ../SubLedger/Assets.xcassets/AppIcon.appiconset Assets.xcassets/
@@ -60,7 +66,7 @@ jobs:
           with open("captures/boot.log", "w") as log:
               for attempt in range(2):
                   try:
-                      sp.run(sim + ["bootstatus", udid, "-b"], stdout=log, stderr=sp.STDOUT, timeout=160, check=True)
+                      sp.run(sim + ["bootstatus", udid, "-b"], stdout=log, stderr=sp.STDOUT, timeout=300, check=True)
                       break
                   except (sp.TimeoutExpired, sp.CalledProcessError):
                       if attempt:
@@ -71,14 +77,8 @@ jobs:
           PY
 
 
-      - name: Build the app with the isolated timing harness
+      - name: Install the measured app
         run: |
-          xcodebuild build -project Orbidue.xcodeproj -scheme Orbidue \
-            -configuration Debug -destination "platform=iOS Simulator,id=$SIM_ID" \
-            -derivedDataPath "$RUNNER_TEMP/OrbidueBuild" >captures/build.log 2>&1 || {
-              grep -iE 'error:|failed|warning:' captures/build.log | cut -c1-550 | tail -24 || true
-              exit 1
-            }
           xcrun simctl install "$SIM_ID" "$RUNNER_TEMP/OrbidueBuild/Build/Products/Debug-iphonesimulator/Orbidue.app"
       - name: Time real deletion and undo on both covers in each layout
         run: python3 -u measure.py
