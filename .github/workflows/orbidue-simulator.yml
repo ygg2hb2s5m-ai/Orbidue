@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   simulator:
-    name: WKWebView · v61 · four layouts · ARM64
+    name: WKWebView · v62 · four layouts · ARM64
     runs-on: macos-15
     timeout-minutes: 18
     defaults:

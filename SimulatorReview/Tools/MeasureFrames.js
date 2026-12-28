@@ -54,18 +54,30 @@
     remove.click();
     const confirm=await after(()=>q('.del67-confirm'),'confirmation');
     expect(q('#del67-name').textContent==='Alpha','Wrong entry');
+    const idle=[];
+    let pending=true;
+    function baseline(t){if(pending){idle.push(t);requestAnimationFrame(baseline)}}
+    requestAnimationFrame(baseline);
     await wait(500);
+    pending=false;
+    out.idleFrames=idle.length;
+    if(idle.length>1)out.idleFps=round(1000*(idle.length-1)/(idle.at(-1)-idle[0]));
     confirm.dispatchEvent(new PointerEvent('pointerdown',{button:0,isPrimary:true,bubbles:true,pointerType:'touch'}));
     await wait(60);
     const phone=q('#dc-phone');
     const stamps=[];
     const nextSelector=pose==='regular'?'#dc-view .dc-ticket':pose==='table'?'#duo-side .dc-ticket':'#dc-view .dc-ticket';
-    let t0=0,stage;
+    let t0=0,stage,surface;
     const observe=()=>{
       if(!stage)stage=q('.del67-stage');
       if(stage&&!out.engine){
         const canvas=stage.querySelector('canvas[data-tide-dust]');
-        if(canvas)out.engine=canvas.dataset.engine;
+        if(canvas){
+          surface=canvas;
+          out.engine=canvas.dataset.engine;
+          out.samples=Number(canvas.dataset.samples);
+          out.buffer=canvas.width+'x'+canvas.height;
+        }
       }
       if(out.handoffMs==null){
         const button=action('undo');
@@ -90,6 +102,9 @@
           if(out.nextMs==null&&out.handoffMs!=null&&q(nextSelector)?.textContent.includes('Bravo')){
             out.nextMs=round(now);
           }
+          if(surface&&!surface.parentNode&&stage.isConnected&&!out.fallbackMs){
+            out.fallbackMs=round(now);
+          }
           if(!stage.isConnected){out.endMs=round(now);return resolve()}
         }
         requestAnimationFrame(sample);
@@ -113,6 +128,25 @@
     // Estimate missed opportunities against a fixed 60 Hz target, not GPU presentation.
     out.dropped60=gaps.reduce((n,g)=>n+Math.max(0,Math.round(g*60/1000)-1),0);
     out.slowFrames=gaps.filter(g=>g>25).length;
+    // A worker can continue painting while the main thread is blocked.
+    // Keep its *completed* particle draws separate from UI frame callbacks.
+    if(surface?.drawTimes62){
+      const draws=surface.drawTimes62.filter(t=>t>=(pose==='table'?240:0));
+      out.dustFrames=draws.length;
+      if(draws.length>1){
+        const ds=draws.slice(1).map((v,i)=>v-draws[i]);
+        const span=draws.at(-1)-draws[0];
+        out.dustSpanMs=round(span);
+        out.dustIntervalsMs=ds.map(round);
+        out.dustFirst=round(draws[0]);
+        out.dustLast=round(draws.at(-1));
+        if(span>0)out.dustFps=round(1000*ds.length/span);
+        out.dustP95Ms=round([...ds].sort((a,b)=>a-b)[Math.ceil(.95*ds.length)-1]);
+        out.dustMaxMs=round(Math.max(...ds));
+        out.dustSlowFrames=ds.filter(d=>d>25).length;
+      }
+      expect(draws.length>=6||out.fallbackMs,'Insufficient particle samples');
+    }
     expect(out.engine,'Missing particle renderer');
     expect(out.handoffMs>0&&out.nextMs>0,'Missing next card or interactive undo');
     expect(out.endMs>=1450&&out.endMs<4000,'Unexpected animation duration');
