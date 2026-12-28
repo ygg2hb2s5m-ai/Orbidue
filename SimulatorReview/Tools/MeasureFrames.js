@@ -99,6 +99,10 @@
     monitor.disconnect();
     const gaps=stamps.slice(1).map((v,i)=>v-stamps[i]);
     out.frames=stamps.length;
+    const handoff=pose==='table'?1050:720;
+    out.handoffGapMs=round(Math.max(0,...gaps.filter((g,i)=>
+      stamps[i+1]-started>=handoff-50&&stamps[i]-started<=out.nextMs+16)));
+    out.spanMs=round(stamps.at(-1)-stamps[0]);
     expect(gaps.length>=5,'Insufficient active rAF samples');
     const sorted=[...gaps].sort((a,b)=>a-b);
     out.intervalsMs=gaps.map(round);
