@@ -403,3 +403,43 @@ extern "C" void render63(const float *seeds,const float *params,unsigned char *p
 }
 
 #endif
+#include <cstring>
+
+// One byte of straight alpha per texel. The 64 phases are arranged in
+// eight rows. Replicated 1-pixel gutters prevent bilinear tile bleeding.
+static void makeAlpha63(const float *grid, float lift, float sweep, unsigned char *mask) {
+    constexpr int cols=224, rows=134, tileW=cols+2, tileH=rows+2, stride=8*tileW;
+    if(!grid || !mask || !(sweep>lift)) return;
+    const double duration=double(sweep)-lift;
+    const double step=duration/63.0, feather=37.0*duration/560.0;
+    for(int k=0;k<64;++k) {
+        unsigned char *tile=mask+(k/8)*tileH*stride+(k%8)*tileW;
+        const double time=lift+k*step;
+        for(int j=0;j<rows;++j) {
+            const float *src=grid+j*cols;
+            unsigned char *row=tile+(j+1)*stride;
+            if(k==0 || k==63) {
+                std::memset(row,k==0?255:0,tileW);
+                continue;
+            }
+            for(int i=0;i<cols;++i) {
+                const double progress=.5+(double(src[i])-time)/feather;
+                const double x=progress<0.0?0.0:progress>1.0?1.0:progress;
+                row[i+1]=static_cast<unsigned char>(255.0*(x*x*(3.0-2.0*x))+.5);
+            }
+            row[0]=row[1]; row[cols+1]=row[cols];
+        }
+        std::memcpy(tile,tile+stride,tileW);
+        std::memcpy(tile+(rows+1)*stride,tile+rows*stride,tileW);
+    }
+}
+
+#include <memory>
+// A regular premultiplied RGBA image lets Core Animation use the alpha
+// channel consistently even when a device cannot upload A8 layer contents.
+extern "C" void bakeMask63(const float *grid,float lift,float sweep,unsigned char *rgba) {
+    constexpr int count=1808*1088;
+    auto alpha=std::make_unique<unsigned char[]>(count);
+    makeAlpha63(grid,lift,sweep,alpha.get());
+    for(int i=0;i<count;i++) rgba[4*i+3]=alpha[i];
+}

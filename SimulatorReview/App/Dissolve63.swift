@@ -46,7 +46,7 @@ private final class MetalPass: DissolvePass {
     let surface = CAMetalLayer()
     let pipeline: ParticlePipeline
     private let work = DispatchQueue(label: "app.orbidue.dissolve", qos: .userInteractive)
-    private let inflight = DispatchSemaphore(value: 2)
+    private let inflight = DispatchSemaphore(value: 3)
     private let seeds, guides: MTLBuffer
     private let count, lanes: Int
     private var params: [Float]
@@ -64,6 +64,7 @@ private final class MetalPass: DissolvePass {
         guides = output
         pipeline = gpu
         params = parameters
+        surface.maximumDrawableCount = 3
         surface.device = gpu.device
         surface.pixelFormat = .bgra8Unorm
         surface.isOpaque = false
@@ -191,7 +192,9 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
         }
         guard !UIAccessibility.isReduceMotionEnabled else { replyHandler(false,nil); return }
         if op == "warm", let bounds = rect(body["card"], in: web),
-           let encoded = body["mask"] as? String, encoded.count < 2000000 {
+           let encoded = body["grid"] as? String, encoded.count < 170000,
+           let lift = body["lift"] as? Double, let sweep = body["sweep"] as? Double,
+           lift >= 0, sweep > lift, sweep < 1500 {
             clearWarm()
             warming = token
             let config = WKSnapshotConfiguration()
@@ -202,8 +205,19 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
                 self.snapshot = image?.cgImage
             }
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-                guard let bytes = Data(base64Encoded: encoded), let image = UIImage(data: bytes)?.cgImage,
-                      image.width == 1808, image.height == 1088 else { return }
+                guard let bytes = Data(base64Encoded: encoded), bytes.count == 224*134*4 else { return }
+                var alpha = Data(count: 1808*1088*4)
+                alpha.withUnsafeMutableBytes { target in
+                    bytes.withUnsafeBytes { grid in
+                        bakeMask63(grid.bindMemory(to: Float.self).baseAddress!, Float(lift), Float(sweep),
+                                   target.bindMemory(to: UInt8.self).baseAddress!)
+                    }
+                }
+                guard let provider = CGDataProvider(data: alpha as CFData),
+                      let image = CGImage(width:1808, height:1088, bitsPerComponent:8, bitsPerPixel:32,
+                        bytesPerRow:1808*4, space:CGColorSpaceCreateDeviceRGB(),
+                        bitmapInfo:CGBitmapInfo(rawValue:CGImageAlphaInfo.premultipliedLast.rawValue),
+                        provider:provider, decode:nil, shouldInterpolate:true, intent:.defaultIntent) else { return }
                 DispatchQueue.main.async { [weak self] in
                     if self?.warming == token { self?.atlas = image }
                 }
@@ -273,7 +287,7 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
     }
 
     // The exact confirmation face lifts on the render server. The same
-    // 64 erasure phases as the web renderer drive the alpha-only atlas.
+    // 64 erasure phases as the web renderer drive the alpha atlas.
     private func lift(_ image: CGImage, _ mask: CGImage, _ p: [Double], _ container: UIView, radius: Double) {
         let size = container.bounds.size
         let sx = size.width/(2*p[0]), sy = size.height/(2*p[1])

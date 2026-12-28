@@ -1,6 +1,7 @@
 #ifndef ORBIDUE_BRIDGE_63
 #define ORBIDUE_BRIDGE_63
 #include <TargetConditionals.h>
+void bakeMask63(const float *grid,float lift,float sweep,unsigned char *mask);
 #if TARGET_OS_SIMULATOR
 void render63(const float *,const float *,unsigned char *,int,int,int);
 #endif
