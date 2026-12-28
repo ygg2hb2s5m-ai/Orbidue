@@ -122,6 +122,9 @@
         630000000000000000000003 = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Fields63.h; sourceTree = "<group>"; };
         630000000000000000000004 = {isa = PBXBuildFile; fileRef = 630000000000000000000001; };
         630000000000000000000005 = {isa = PBXBuildFile; fileRef = 630000000000000000000002; };
+        630000000000000000000006 = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = Simulator63.cpp; sourceTree = "<group>"; };
+        630000000000000000000007 = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Simulator63.h; sourceTree = "<group>"; };
+        630000000000000000000008 = {isa = PBXBuildFile; fileRef = 630000000000000000000006; settings = {COMPILER_FLAGS = "-std=c++14 -O3 -ffast-math"; }; };
         3F977161856419C9F1E0F9D8 = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
@@ -150,7 +153,7 @@
 			isa = PBXGroup;
 			path = App;
 			children = (
-				3F977161856419C9F1E0F9D8,
+				3F977161856419C9F1E0F9D8, 630000000000000000000006, 630000000000000000000007,
 				630000000000000000000001, 630000000000000000000002, 630000000000000000000003,
 				F465208B4C2B40B06D2A38A9,
 				C0D5EE2947E3253C1C177D0E,
@@ -251,7 +254,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				0A5E58A0916C35C6C849038F,
+				0A5E58A0916C35C6C849038F, 630000000000000000000008,
 				630000000000000000000004, 630000000000000000000005,
 				500E318092D596ECCEB62D19,
 				3DA5E71BC0DC4F32AE7DED82,
@@ -304,7 +307,8 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 63;
 				GENERATE_INFOPLIST_FILE = NO;
-				INFOPLIST_FILE = App/Info.plist;
+				SWIFT_OBJC_BRIDGING_HEADER = App/Simulator63.h;
+                INFOPLIST_FILE = App/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -329,7 +333,8 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 63;
 				GENERATE_INFOPLIST_FILE = NO;
-				INFOPLIST_FILE = App/Info.plist;
+				SWIFT_OBJC_BRIDGING_HEADER = App/Simulator63.h;
+                INFOPLIST_FILE = App/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",

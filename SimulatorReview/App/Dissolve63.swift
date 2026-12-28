@@ -36,7 +36,13 @@ private final class ParticlePipeline {
     }
 }
 
-private final class MetalPass {
+private protocol DissolvePass: AnyObject {
+    var layer: CALayer { get }
+    func submit(_ ms: Double)
+}
+
+private final class MetalPass: DissolvePass {
+    var layer: CALayer { surface }
     let surface = CAMetalLayer()
     let pipeline: ParticlePipeline
     private let work = DispatchQueue(label: "app.orbidue.dissolve", qos: .userInteractive)
@@ -99,9 +105,8 @@ private final class MetalPass {
                 render.drawPrimitives(type: .point, vertexStart: 0, vertexCount: count*lanes)
                 render.endEncoding()
                 #if DEBUG && targetEnvironment(simulator)
-                drawable.addPresentedHandler { d in
-                    let stamp = d.presentedTime
-                    DispatchQueue.main.async { if stamp > 0 { Dissolve63.presented.append(stamp) } }
+                observe63(drawable) { stamp in
+                    DispatchQueue.main.async { Dissolve63.presented.append(stamp) }
                 }
                 #endif
                 cmd.addCompletedHandler { [inflight] command in
@@ -126,7 +131,7 @@ private final class MetalPass {
 final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
     weak var owner: OrbidueController?
     private var pipeline: ParticlePipeline?
-    private var session: MetalPass?
+    private var session: DissolvePass?
     private var host: UIView?
     private var display: CADisplayLink?
     private var epoch = 0.0, duration = 0.0
@@ -135,6 +140,7 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
     private var atlas: CGImage?
     #if DEBUG && targetEnvironment(simulator)
     static var presented = [Double](), completed = [Double](), errors = 0
+    static var software = [Double]()
     static var deviceName = "unavailable", nativeFace = false
     static func metrics() -> [String: Any] {
         func stats(_ samples: [Double]) -> [String: Any] {
@@ -144,16 +150,21 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
                     "fps": gaps.isEmpty ? 0 : 1000*Double(gaps.count)/gaps.reduce(0,+)]
         }
         return ["device":deviceName, "coreAnimationCard":nativeFace, "errors": errors,
-                "presented":stats(presented), "completed":stats(completed)]
+                "simulatorCommits":stats(software), "presented":stats(presented), "completed":stats(completed)]
     }
     #endif
 
     func install(_ controller: WKUserContentController) {
+        #if targetEnvironment(simulator)
+        controller.addScriptMessageHandler(self, contentWorld: .page, name: "dust63")
+        #endif
         guard let device = MTLCreateSystemDefaultDevice() else { return }
         #if DEBUG && targetEnvironment(simulator)
         Self.deviceName = device.name
         #endif
+        #if !targetEnvironment(simulator)
         controller.addScriptMessageHandler(self, contentWorld: .page, name: "dust63")
+        #endif
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let prepared = ParticlePipeline(device)
             DispatchQueue.main.async { [weak self] in self?.pipeline = prepared }
@@ -178,7 +189,7 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
             replyHandler(true,nil)
             return
         }
-        guard let gpu = pipeline, !UIAccessibility.isReduceMotionEnabled else { replyHandler(false,nil); return }
+        guard !UIAccessibility.isReduceMotionEnabled else { replyHandler(false,nil); return }
         if op == "warm", let bounds = rect(body["card"], in: web),
            let encoded = body["mask"] as? String, encoded.count < 2000000 {
             clearWarm()
@@ -207,12 +218,21 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
               raw[10] > raw[8], raw[12] > raw[10], raw[12] < 3000,
               raw[16] >= 0, raw[16] < 72, raw[28] >= 0, raw[28] < 300,
               let encoded = body["seeds"] as? String, encoded.count < 235000,
-              let seeds = Data(base64Encoded: encoded),
-              let pass = MetalPass(gpu, seeds, raw.map { Float($0) }, size: bounds.size,
-                                   scale: web.window?.screen.scale ?? web.traitCollection.displayScale) else {
-            replyHandler(false,nil)
-            return
+              let seeds = Data(base64Encoded: encoded) else { replyHandler(false,nil); return }
+        let scale = web.window?.screen.scale ?? web.traitCollection.displayScale
+        let params = raw.map { Float($0) }
+        var renderer: DissolvePass?
+        if let gpu = pipeline {
+            renderer = MetalPass(gpu, seeds, params, size: bounds.size, scale: scale)
         }
+        var engine = "metal"
+        #if targetEnvironment(simulator)
+        if renderer == nil {
+            engine = "sim-cpu"
+            renderer = SoftwarePass(seeds, params, size: bounds.size, scale: scale)
+        }
+        #endif
+        guard let pass = renderer else { replyHandler(false,nil); return }
         stop()
         active = token
         let container = UIView(frame: web.convert(bounds, to: parent))
@@ -231,9 +251,10 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
         clearWarm()
         #if DEBUG && targetEnvironment(simulator)
         Self.nativeFace = face
+        Self.software = []
         Self.presented = []; Self.completed = []; Self.errors = 0
         #endif
-        container.layer.addSublayer(pass.surface)
+        container.layer.addSublayer(pass.layer)
         let fade = CABasicAnimation(keyPath: "opacity")
         fade.fromValue = 1
         fade.toValue = 0
@@ -241,14 +262,14 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
         fade.duration = 0.165
         fade.fillMode = .forwards
         fade.isRemovedOnCompletion = false
-        pass.surface.add(fade, forKey: "embers")
+        pass.layer.add(fade, forKey: "embers")
         session = pass
         let link = CADisplayLink(target: self, selector: #selector(frame(_:)))
         link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 60, preferred: 60)
         link.add(to: .main, forMode: .common)
         display = link
         pass.submit(raw[28])
-        replyHandler(face ? "metal-ca" : "metal",nil)
+        replyHandler(face ? engine + "-ca" : engine,nil)
     }
 
     // The exact confirmation face lifts on the render server. The same
@@ -324,3 +345,72 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
         warming = ""
     }
 }
+
+#if targetEnvironment(simulator)
+// Virtual macOS hosts can expose no MTLDevice at all. Reuse the same
+// equations and full guide / lane count, including the upper-only crop.
+// A missing drawing slot drops stale time, never a subset of the grains.
+private final class SoftwarePass: DissolvePass {
+    var layer: CALayer { surface }
+    let surface: CALayer = CALayer()
+    private let queue = DispatchQueue(label: "app.orbidue.simulator", qos: .userInteractive)
+    private let inflight = DispatchSemaphore(value: 2)
+    private let seeds: Data
+    private var p: [Float]
+    private let width, height, strideBytes: Int
+    private let space = CGColorSpaceCreateDeviceRGB()
+    init?(_ data: Data, _ params: [Float], size: CGSize, scale: CGFloat) {
+        let count = Int(params[31]), lanes = Int(params[17])
+        guard count > 0, count <= 2100, lanes > 0, lanes <= 48, count*lanes <= 100000,
+              data.count == count * 80, size.width > 0, size.height > 0 else { return nil }
+        let raster = min(scale, 1.75)
+        width = Int(ceil(size.width*raster))
+        height = Int(ceil(size.height*raster))
+        strideBytes = (width*4+63) & ~63
+        seeds = data
+        p = params
+        p[29] = Float(width)/(params[0]*2)
+        surface.frame = CGRect(origin: .zero, size:size)
+        surface.contentsScale = raster
+        surface.isOpaque = false
+    }
+    func submit(_ ms: Double) {
+        
+        guard inflight.wait(timeout: .now()) == .success else { return }
+        queue.async { [self] in
+            autoreleasepool {
+                p[28] = Float(ms)
+                let bytes = strideBytes * height
+                guard let raw = calloc(1, bytes) else { inflight.signal(); return }
+                seeds.withUnsafeBytes { data in
+                    p.withUnsafeBufferPointer { params in
+                        render63(data.bindMemory(to: Float.self).baseAddress!, params.baseAddress!,
+                            raw.assumingMemoryBound(to: UInt8.self), Int32(width), Int32(height), Int32(strideBytes))
+                    }
+                }
+                let flags = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
+                guard let provider = CGDataProvider(dataInfo:nil, data:raw, size:bytes,
+                    releaseData: { _, ptr, _ in free(UnsafeMutableRawPointer(mutating:ptr)) }) else {
+                    free(raw); inflight.signal(); return
+                }
+                guard let frame = CGImage(width:width, height:height, bitsPerComponent:8, bitsPerPixel:32,
+                    bytesPerRow:strideBytes, space:space, bitmapInfo:CGBitmapInfo(rawValue:flags),
+                    provider:provider, decode:nil, shouldInterpolate:true, intent:.defaultIntent) else {
+                    inflight.signal(); return
+                }
+                DispatchQueue.main.async { [self] in
+                    defer { inflight.signal() }
+                    guard surface.superlayer != nil else { return }
+                    CATransaction.begin()
+                    CATransaction.setDisableActions(true)
+                    surface.contents = frame
+                    CATransaction.commit()
+                    #if DEBUG
+                    Dissolve63.software.append(CACurrentMediaTime())
+                    #endif
+                }
+            }
+        }
+    }
+}
+#endif
