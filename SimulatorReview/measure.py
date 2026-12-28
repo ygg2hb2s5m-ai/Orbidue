@@ -1,0 +1,45 @@
+"""Run in the foreground, one launch at a time. Capture real WKWebView rAF intervals."""
+from pathlib import Path
+import json, os, subprocess, time
+device=os.environ['SIM_ID']
+bundle='app.orbidue.interactive'
+sim=['xcrun','simctl']
+container=Path(subprocess.check_output(sim+['get_app_container',device,bundle,'data'],text=True).strip())
+dest=Path('captures')
+reports=[]
+errors=[]
+for pose in ['table','standard','compact','regular']:
+    for cover in ['hole','moon']:
+        path=container/'Documents'/('frames-'+pose+'-'+cover+'.json')
+        path.unlink(missing_ok=True)
+        cmd=sim+['launch','--terminate-running-process',device,bundle,'-MeasureFrames','-pose-'+pose,'-cover-'+cover]
+        if pose!='standard':
+            cmd.append('-Duo')
+        subprocess.run(cmd,check=True,timeout=50)
+        limit=time.monotonic()+38
+        while not path.is_file() and time.monotonic()<limit:
+            time.sleep(.4)
+        if not path.is_file():
+            errors.append((pose,cover,'Report timeout'))
+            print('Missing frame report',pose,cover)
+            subprocess.run(sim+['io',device,'screenshot',str(dest/(pose+'.png'))],timeout=12)
+            if len(errors)>=2 and not reports:
+                break
+            continue
+        data=json.loads(path.read_text())
+        (dest/path.name).write_bytes(path.read_bytes())
+        print('FRAMES',json.dumps({k:v for k,v in data.items() if k!='intervalsMs'},sort_keys=True))
+        if not data.get('ok') or (data['pose'],data['cover'])!=(pose,cover):
+            errors.append((pose,cover,data.get('error')))
+        else:
+            reports.append(data)
+    if len(errors)>=2 and not reports:
+        break
+with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as summary:
+    print('## WKWebView deletion timing\n\n'+(dest/'device.txt').read_text(),file=summary)
+    print('Callback cadence during the live particle stage, not physical display presentation. Handoff is measured from the confirm click to interactive Undo.\n',file=summary)
+    print('| Layout | Cover | Engine | FPS | P95 ms | Max ms | >25 ms | Undo ms | Next ms |\n|---|---|---|---:|---:|---:|---:|---:|---:|',file=summary)
+    for r in reports:
+        print('| {pose} | {cover} | {engine} | {fps} | {p95Ms} | {maxMs} | {slowFrames} | {handoffMs} | {nextMs} |'.format(**r),file=summary)
+if errors or len(reports)!=8:
+    raise SystemExit(str(errors))

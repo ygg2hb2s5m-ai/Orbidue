@@ -1,24 +1,14 @@
-name: Orbidue 58 · iPhone file transfers
+name: Orbidue · deletion frame times
 on:
   push:
-    branches: [qa/orbidue-file-transfer-58]
-
+    branches: [qa/orbidue-deletion-61]
 permissions:
   contents: read
-
 jobs:
   simulator:
-    name: ${{ matrix.device }} · Share Sheet and Files
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - device: iPhone-and-outer
-            tests: test01StandardJSON test03StandardCSV test05OuterCSV test07OuterJSON
-          - device: Duo-and-table
-            tests: test02DuoJSON test04DuoCSV test06TableJSON test08TableCSV
+    name: WKWebView · four layouts · ARM64
     runs-on: macos-26
-    timeout-minutes: 38
+    timeout-minutes: 18
     defaults:
       run:
         shell: bash
@@ -31,7 +21,8 @@ jobs:
       - name: Prepare the shared app and boot the newest available iPhone
         run: |
           mkdir -p captures
-          python3 -u assemble_web.py
+          python3 -u motion_assets.py
+          cp Tools/MeasureFrames.js Web/
           node --check Web/Orbidue.js
           test "$(uname -m)" = arm64
           xcodebuild -version | tee captures/xcode.txt
@@ -73,86 +64,21 @@ jobs:
                       sp.run(sim + ["shutdown", udid], stdout=log, stderr=sp.STDOUT, timeout=45)
           PY
 
-      - name: Build the app and UI tests
-        id: build
+
+      - name: Build the app with the isolated timing harness
         run: |
-          xcodebuild build-for-testing -project Orbidue.xcodeproj -scheme Orbidue \
+          xcodebuild build -project Orbidue.xcodeproj -scheme Orbidue \
             -configuration Debug -destination "platform=iOS Simulator,id=$SIM_ID" \
-            -derivedDataPath "$RUNNER_TEMP/OrbidueBuild" -parallel-testing-enabled NO \
-            >captures/build.log 2>&1 || {
+            -derivedDataPath "$RUNNER_TEMP/OrbidueBuild" >captures/build.log 2>&1 || {
               grep -iE 'error:|failed|warning:' captures/build.log | cut -c1-550 | tail -24 || true
               exit 1
             }
-          tail -3 captures/build.log
-
-      - name: Test JSON and CSV with the iOS Share Sheet and Files
-        id: transfers
-        timeout-minutes: 24
-        run: |
-          status=0
-          tests=()
-          for t in ${{ matrix.tests }}; do
-            tests+=("-only-testing:OrbidueUITests/Transfers/$t")
-          done
-          xcodebuild test-without-building -project Orbidue.xcodeproj -scheme Orbidue \
-            -configuration Debug -destination "platform=iOS Simulator,id=$SIM_ID" \
-            -derivedDataPath "$RUNNER_TEMP/OrbidueBuild" -parallel-testing-enabled NO \
-            "${tests[@]}" -resultBundlePath "$PWD/captures/Transfers.xcresult" \
-            >captures/test.log 2>&1 || status=$?
-          grep -E 'TRANSFER58|Test Case |Executed [0-9]+ test|error:|TEST (FAILED|SUCCEEDED)' captures/test.log \
-            | cut -c1-650 | tail -65 || true
-          if [ "$status" -ne 0 ]; then
-            tail -12 captures/test.log | cut -c1-450
-            exit "$status"
-          fi
-          test "$(grep -c '^TRANSFER58 .* PASS named file' captures/test.log)" = 4 || {
-            echo 'Expected four verified UI round trips'
-            exit 1
-          }
-
-      - name: Collect UI attachments and summarize results
+          xcrun simctl install "$SIM_ID" "$RUNNER_TEMP/OrbidueBuild/Build/Products/Debug-iphonesimulator/Orbidue.app"
+      - name: Time real deletion and undo on both covers in each layout
+        run: python3 -u measure.py
+      - uses: actions/upload-artifact@v4
         if: always()
-        env:
-          BUILD_STATUS: ${{ steps.build.outcome }}
-          TEST_STATUS: ${{ steps.transfers.outcome }}
-        run: |
-          mkdir -p captures
-          cd captures
-          if [ -d Transfers.xcresult ]; then
-            xcrun xcresulttool get test-results summary --path Transfers.xcresult >summary.json || true
-            xcrun xcresulttool export attachments --path Transfers.xcresult --output-path attachments \
-              >extract.log 2>&1 || tail -6 extract.log
-          fi
-          {
-            echo '## Orbidue 58 · File transfer tests'
-            echo
-            cat device.txt xcode.txt 2>/dev/null || true
-            echo
-            echo "| Build | Simulator tests |"
-            echo "|---|---|"
-            echo "| $BUILD_STATUS | $TEST_STATUS |"
-            echo
-            echo 'See the workflow artifact for screenshots, text attachments, logs and the Xcode summary.'
-            echo
-            echo '~~~text'
-            grep -E 'TRANSFER58|Test Case |Executed [0-9]+ test|error:' test.log 2>/dev/null | cut -c1-300 | tail -45 || true
-            echo '~~~'
-          } >>"$GITHUB_STEP_SUMMARY"
-          if [ -n "${SIM_ID:-}" ]; then
-            xcrun simctl io "$SIM_ID" screenshot final.png >/dev/null 2>&1 || true
-          fi
-
-      - name: Save logs, screenshots, text and Xcode results
-        if: always()
-        uses: actions/upload-artifact@v7
         with:
-          name: Orbidue-v58-arm64-${{ matrix.device }}
-          path: |
-            SimulatorReview/captures/*.log
-            SimulatorReview/captures/*.txt
-            SimulatorReview/captures/*.json
-            SimulatorReview/captures/attachments/*.txt
-            SimulatorReview/captures/attachments/*.json
-            SimulatorReview/captures/attachments/*.png
-          retention-days: 7
-          if-no-files-found: warn
+          name: orbidue-frame-intervals
+          path: SimulatorReview/captures/
+          retention-days: 14

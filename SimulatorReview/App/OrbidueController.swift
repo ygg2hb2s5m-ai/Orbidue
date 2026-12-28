@@ -36,7 +36,11 @@ final class OrbidueController: UIViewController, WKNavigationDelegate, WKUIDeleg
             source: startup, injectionTime: .atDocumentStart, forMainFrameOnly: true
         ))
         #if DEBUG && targetEnvironment(simulator)
-        TransferFixture.install(in: config, arguments: args)
+        if args.contains("-MeasureFrames") {
+            FrameReport.install(in: config, arguments: args, root: webRoot)
+        } else {
+            TransferFixture.install(in: config, arguments: args)
+        }
         #endif
         bridge.owner = self
         config.userContentController.add(bridge, name: "orbidue")
@@ -263,6 +267,51 @@ private enum TransferFixture {
         })();
         """#
         config.userContentController.addUserScript(WKUserScript(source: seed, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    }
+}
+#endif
+
+#if DEBUG && targetEnvironment(simulator)
+/// Only the Simulator test build copies Tools/MeasureFrames.js into the bundled Web folder.
+/// Keep the probe separate from the app's shared website data and document bridge.
+private final class FrameReport: NSObject, WKScriptMessageHandler {
+    private let report: URL
+
+    private init(pose: String, cover: String) {
+        report = URL.documentsDirectory.appendingPathComponent("frames-\(pose)-\(cover).json")
+        super.init()
+    }
+
+    static func install(in config: WKWebViewConfiguration, arguments: [String], root: URL) {
+        config.websiteDataStore = .nonPersistent()
+        let pose = ["regular", "compact", "table"].first(where: { arguments.contains("-pose-" + $0) }) ?? "standard"
+        let cover = arguments.contains("-cover-moon") ? "moon" : "hole"
+        let sink = FrameReport(pose: pose, cover: cover)
+        try? FileManager.default.removeItem(at: sink.report)
+        do {
+            let script = try String(contentsOf: root.appendingPathComponent("MeasureFrames.js"), encoding: .utf8)
+            let start = "window.orbidueMeasure={pose:'\(pose)',cover:'\(cover)'};\n"
+            config.userContentController.add(sink, name: "frameReport")
+            config.userContentController.addUserScript(WKUserScript(
+                source: start + script, injectionTime: .atDocumentStart, forMainFrameOnly: true
+            ))
+        } catch {
+            sink.write(["pose": pose, "cover": cover, "ok": false, "error": "Missing Tools/MeasureFrames.js in Web"])
+        }
+    }
+
+    private func write(_ result: [String: Any]) {
+        do {
+            let data = try JSONSerialization.data(withJSONObject: result, options: [.sortedKeys])
+            try data.write(to: report, options: .atomic)
+        } catch {
+            print("Simulator frame report failed: \(error.localizedDescription)")
+        }
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.frameInfo.isMainFrame, let result = message.body as? [String: Any] else { return }
+        write(result)
     }
 }
 #endif
