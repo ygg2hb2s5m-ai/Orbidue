@@ -32,13 +32,13 @@ jobs:
           xcrun -sdk iphonesimulator metal --version || xcodebuild -downloadComponent MetalToolchain
       - name: Build the simulator binary
         run: |
+          cp -R ../SubLedger/Assets.xcassets/AppIcon.appiconset Assets.xcassets/
           xcodebuild build -project Orbidue.xcodeproj -scheme Orbidue -configuration Debug -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=YES -derivedDataPath "$RUNNER_TEMP/OrbidueBuild" >captures/build.log 2>&1 || {
             grep -iE 'error:|failed|warning:' captures/build.log | cut -c1-550 | tail -24 || true
             exit 1
           }
       - name: Boot an iPhone simulator
         run: |
-          cp -R ../SubLedger/Assets.xcassets/AppIcon.appiconset Assets.xcassets/
           python3 -u - <<'PY'
           import json, os, re, subprocess as sp
           from pathlib import Path

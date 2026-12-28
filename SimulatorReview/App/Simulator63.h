@@ -1,4 +1,5 @@
-#pragma once
+#ifndef ORBIDUE_BRIDGE_63
+#define ORBIDUE_BRIDGE_63
 #include <TargetConditionals.h>
 #if TARGET_OS_SIMULATOR
 void render63(const float *,const float *,unsigned char *,int,int,int);
@@ -20,4 +21,5 @@ static inline void observe63(id _Nonnull object, void (^ _Nonnull report)(double
         if (shown.presentedTime > 0) report(shown.presentedTime);
     }];
 }
+#endif
 #endif
