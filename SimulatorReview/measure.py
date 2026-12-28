@@ -44,3 +44,19 @@ with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as summary:
         print('| {pose} | {cover} | {engine} | {fps} | {p95Ms} | {maxMs} | {slowFrames} | {handoffMs} | {nextMs} |'.format(**r),file=summary)
 if errors or len(reports)!=8:
     raise SystemExit(str(errors))
+def intervals(row):
+    stamps = sorted(row.get('intervalsMs', []))
+    if len(stamps)<2:
+        return 'n/a'
+    return f"{row['fps']:.1f} / {stamps[int(.95*(len(stamps)-1))]:.1f}"
+with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as summary:
+    print('\n## Native render path and restore\n',file=summary)
+    print('FPS / P95 interval in milliseconds. Presentation uses drawable.presentedTime if available. Completed uses command buffer callbacks only. Restore measures synchronous work through the first restored ledger state. Results are from a virtual device.\n', file=summary)
+    print('| Layout | Cover | Renderer | Samples | Presented | Completed | Restore ms |\n|---|---|---|---:|---:|---:|---:|',file=summary)
+    for row in reports:
+        metal = row.get('metal',{})
+        print('|',row['pose'],'|',row['cover'],'|',row.get('nativeMode'),'|',row.get('samples'),'|',intervals(metal.get('presented',{})),'|',intervals(metal.get('completed',{})),'|',row.get('restoreMs'),'|', file=summary)
+        if metal.get('errors') or (metal.get('device','unavailable')!='unavailable' and metal.get('completed',{}).get('frames',0)<4):
+            errors.append((row['pose'],row['cover'],'Native renderer did not complete the draw'))
+if errors:
+    raise SystemExit(str(errors))

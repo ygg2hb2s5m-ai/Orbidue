@@ -7,7 +7,7 @@ permissions:
 jobs:
   simulator:
     name: Metal + CA · v63 · four layouts · ARM64
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 18
     defaults:
       run:
@@ -18,7 +18,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Prepare the shared app and boot the newest available iPhone
+      - name: Verify the production web bundle and the ARM64 host
         run: |
           mkdir -p captures
           python3 -u motion_assets.py
@@ -26,7 +26,12 @@ jobs:
           node --check Web/Orbidue.js
           test "$(uname -m)" = arm64
           xcodebuild -version | tee captures/xcode.txt
-          xcrun -sdk iphonesimulator metal -v || xcodebuild -downloadComponent MetalToolchain
+      - name: Verify Metal compiler
+        timeout-minutes: 5
+        run: |
+          xcrun -sdk iphonesimulator metal --version || xcodebuild -downloadComponent MetalToolchain
+      - name: Boot an iPhone simulator
+        run: |
           cp -R ../SubLedger/Assets.xcassets/AppIcon.appiconset Assets.xcassets/
           python3 -u - <<'PY'
           import json, os, re, subprocess as sp

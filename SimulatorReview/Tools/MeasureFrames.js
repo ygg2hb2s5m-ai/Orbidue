@@ -159,6 +159,7 @@
     await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
     out.restoreTwoFramesMs=round(performance.now()-restoreStart);
     out.nativeMode=surface?.dataset?.engine;
+    if(out.engine==='pending')out.engine=out.nativeMode;
     await wait(160);
     finish();
   }
