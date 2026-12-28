@@ -6,8 +6,8 @@ permissions:
   contents: read
 jobs:
   simulator:
-    name: WKWebView · v62 · four layouts · ARM64
-    runs-on: macos-15
+    name: Metal + CA · v63 · four layouts · ARM64
+    runs-on: macos-26
     timeout-minutes: 18
     defaults:
       run:
@@ -26,6 +26,7 @@ jobs:
           node --check Web/Orbidue.js
           test "$(uname -m)" = arm64
           xcodebuild -version | tee captures/xcode.txt
+          xcrun -sdk iphonesimulator metal -v || xcodebuild -downloadComponent MetalToolchain
           cp -R ../SubLedger/Assets.xcassets/AppIcon.appiconset Assets.xcassets/
           python3 -u - <<'PY'
           import json, os, re, subprocess as sp

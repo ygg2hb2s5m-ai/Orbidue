@@ -1,0 +1,326 @@
+import UIKit
+import WebKit
+import Metal
+import QuartzCore
+
+// One immutable upload per confirmed edit. No WebKit calls from the draw loop.
+private final class ParticlePipeline {
+    let device: MTLDevice
+    let queue: MTLCommandQueue
+    let motion: MTLComputePipelineState
+    let light: MTLRenderPipelineState
+
+    init?(_ device: MTLDevice) {
+        guard let queue = device.makeCommandQueue(), let library = device.makeDefaultLibrary(),
+              let kernel = library.makeFunction(name: "guide63") else { return nil }
+        self.device = device
+        self.queue = queue
+        let descriptor = MTLRenderPipelineDescriptor()
+        descriptor.vertexFunction = library.makeFunction(name: "spark63")
+        descriptor.fragmentFunction = library.makeFunction(name: "light63")
+        descriptor.inputPrimitiveTopology = .point
+        let color = descriptor.colorAttachments[0]!
+        color.pixelFormat = .bgra8Unorm
+        color.isBlendingEnabled = true
+        color.sourceRGBBlendFactor = .one
+        color.sourceAlphaBlendFactor = .one
+        color.destinationRGBBlendFactor = .oneMinusSourceAlpha
+        color.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+        do {
+            motion = try device.makeComputePipelineState(function: kernel)
+            light = try device.makeRenderPipelineState(descriptor: descriptor)
+        } catch {
+            print("Orbidue particles: \(error)")
+            return nil
+        }
+    }
+}
+
+private final class MetalPass {
+    let surface = CAMetalLayer()
+    let pipeline: ParticlePipeline
+    private let work = DispatchQueue(label: "app.orbidue.dissolve", qos: .userInteractive)
+    private let inflight = DispatchSemaphore(value: 2)
+    private let seeds, guides: MTLBuffer
+    private let count, lanes: Int
+    private var params: [Float]
+
+    init?(_ gpu: ParticlePipeline, _ upload: Data, _ parameters: [Float], size: CGSize, scale: CGFloat) {
+        count = Int(parameters[31])
+        lanes = Int(parameters[17])
+        guard count > 0, count <= 2100, lanes > 0, lanes <= 48, count*lanes <= 100000,
+              upload.count == count * 80,
+              let input = upload.withUnsafeBytes({ raw in
+                  gpu.device.makeBuffer(bytes: raw.baseAddress!, length: raw.count, options: .storageModeShared)
+              }),
+              let output = gpu.device.makeBuffer(length: count*128, options: .storageModePrivate) else { return nil }
+        seeds = input
+        guides = output
+        pipeline = gpu
+        params = parameters
+        surface.device = gpu.device
+        surface.pixelFormat = .bgra8Unorm
+        surface.isOpaque = false
+        surface.framebufferOnly = true
+        surface.contentsScale = scale
+        surface.frame = CGRect(origin: .zero, size: size)
+        surface.drawableSize = CGSize(width: ceil(size.width*scale), height: ceil(size.height*scale))
+        params[29] = Float(surface.drawableSize.width)/(2*parameters[0])
+    }
+
+    func submit(_ ms: Double) {
+        guard inflight.wait(timeout: .now()) == .success else { return }
+        work.async { [self] in
+            autoreleasepool {
+                var queued = false
+                defer { if !queued { inflight.signal() } }
+                guard let drawable = surface.nextDrawable(),
+                      let cmd = pipeline.queue.makeCommandBuffer(),
+                      let encoder = cmd.makeComputeCommandEncoder() else { return }
+                params[28] = Float(ms)
+                encoder.setComputePipelineState(pipeline.motion)
+                encoder.setBuffer(seeds, offset: 0, index: 0)
+                encoder.setBuffer(guides, offset: 0, index: 1)
+                params.withUnsafeBytes { encoder.setBytes($0.baseAddress!, length: $0.count, index: 2) }
+                let width = pipeline.motion.threadExecutionWidth
+                encoder.dispatchThreadgroups(MTLSize(width: (count+width-1)/width, height: 1, depth: 1),
+                                             threadsPerThreadgroup: MTLSize(width: width, height: 1, depth: 1))
+                encoder.endEncoding()
+                let desc = MTLRenderPassDescriptor()
+                desc.colorAttachments[0].texture = drawable.texture
+                desc.colorAttachments[0].loadAction = .clear
+                desc.colorAttachments[0].clearColor = MTLClearColorMake(0,0,0,0)
+                desc.colorAttachments[0].storeAction = .store
+                guard let render = cmd.makeRenderCommandEncoder(descriptor: desc) else { return }
+                render.setRenderPipelineState(pipeline.light)
+                render.setVertexBuffer(seeds, offset: 0, index: 0)
+                render.setVertexBuffer(guides, offset: 0, index: 1)
+                params.withUnsafeBytes { render.setVertexBytes($0.baseAddress!, length: $0.count, index: 2) }
+                render.drawPrimitives(type: .point, vertexStart: 0, vertexCount: count*lanes)
+                render.endEncoding()
+                #if DEBUG && targetEnvironment(simulator)
+                drawable.addPresentedHandler { d in
+                    let stamp = d.presentedTime
+                    DispatchQueue.main.async { if stamp > 0 { Dissolve63.presented.append(stamp) } }
+                }
+                #endif
+                cmd.addCompletedHandler { [inflight] command in
+                    inflight.signal()
+                    #if DEBUG && targetEnvironment(simulator)
+                    let stamp = CACurrentMediaTime(), success = command.status == .completed
+                    DispatchQueue.main.async {
+                        if success { Dissolve63.completed.append(stamp) }
+                        else { Dissolve63.errors += 1 }
+                    }
+                    #endif
+                }
+                queued = true
+                cmd.present(drawable)
+                cmd.commit()
+            }
+        }
+    }
+}
+
+@MainActor
+final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
+    weak var owner: OrbidueController?
+    private var pipeline: ParticlePipeline?
+    private var session: MetalPass?
+    private var host: UIView?
+    private var display: CADisplayLink?
+    private var epoch = 0.0, duration = 0.0
+    private var active = "", warming = ""
+    private var snapshot: CGImage?
+    private var atlas: CGImage?
+    #if DEBUG && targetEnvironment(simulator)
+    static var presented = [Double](), completed = [Double](), errors = 0
+    static var deviceName = "unavailable", nativeFace = false
+    static func metrics() -> [String: Any] {
+        func stats(_ samples: [Double]) -> [String: Any] {
+            let sorted = Array(Set(samples)).sorted()
+            let gaps = zip(sorted.dropFirst(), sorted).map { ($0 - $1)*1000 }
+            return ["frames": sorted.count, "intervalsMs": gaps,
+                    "fps": gaps.isEmpty ? 0 : 1000*Double(gaps.count)/gaps.reduce(0,+)]
+        }
+        return ["device":deviceName, "coreAnimationCard":nativeFace, "errors": errors,
+                "presented":stats(presented), "completed":stats(completed)]
+    }
+    #endif
+
+    func install(_ controller: WKUserContentController) {
+        guard let device = MTLCreateSystemDefaultDevice() else { return }
+        #if DEBUG && targetEnvironment(simulator)
+        Self.deviceName = device.name
+        #endif
+        controller.addScriptMessageHandler(self, contentWorld: .page, name: "dust63")
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let prepared = ParticlePipeline(device)
+            DispatchQueue.main.async { [weak self] in self?.pipeline = prepared }
+        }
+    }
+
+    private func rect(_ values: Any?, in web: WKWebView) -> CGRect? {
+        guard let a = values as? [Double], a.count == 4, a.allSatisfy({ $0.isFinite && abs($0) <= 1.01 }),
+              a[2] > 0, a[3] > 0 else { return nil }
+        let b = web.bounds
+        return CGRect(x: a[0]*b.width, y: a[1]*b.height, width: a[2]*b.width, height: a[3]*b.height)
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage,
+                               replyHandler: @escaping (Any?, String?) -> Void) {
+        guard let web = message.webView, message.frameInfo.isMainFrame, owner?.isPage(web.url) == true,
+              let body = message.body as? [String: Any], let token = body["token"] as? String,
+              let op = body["op"] as? String else { replyHandler(false,nil); return }
+        if op == "stop" {
+            if token == active { stop() }
+            if token == warming { clearWarm() }
+            replyHandler(true,nil)
+            return
+        }
+        guard let gpu = pipeline, !UIAccessibility.isReduceMotionEnabled else { replyHandler(false,nil); return }
+        if op == "warm", let bounds = rect(body["card"], in: web),
+           let encoded = body["mask"] as? String, encoded.count < 2000000 {
+            clearWarm()
+            warming = token
+            let config = WKSnapshotConfiguration()
+            config.rect = bounds
+            config.afterScreenUpdates = false
+            web.takeSnapshot(with: config) { [weak self] image, _ in
+                guard let self, self.warming == token else { return }
+                self.snapshot = image?.cgImage
+            }
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                guard let bytes = Data(base64Encoded: encoded), let image = UIImage(data: bytes)?.cgImage,
+                      image.width == 1808, image.height == 1088 else { return }
+                DispatchQueue.main.async { [weak self] in
+                    if self?.warming == token { self?.atlas = image }
+                }
+            }
+            replyHandler(true,nil)
+            return
+        }
+        guard op == "play", let bounds = rect(body["stage"], in: web), let parent = web.superview,
+              let raw = body["params"] as? [Double], raw.count == 36,
+              raw.allSatisfy({ $0.isFinite && abs($0) < 20000000 }),
+              raw[0] > 0, raw[1] > 0, raw[2] > 0, raw[3] > 0, raw[9] > 0,
+              raw[10] > raw[8], raw[12] > raw[10], raw[12] < 3000,
+              raw[16] >= 0, raw[16] < 72, raw[28] >= 0, raw[28] < 300,
+              let encoded = body["seeds"] as? String, encoded.count < 235000,
+              let seeds = Data(base64Encoded: encoded),
+              let pass = MetalPass(gpu, seeds, raw.map { Float($0) }, size: bounds.size,
+                                   scale: web.window?.screen.scale ?? web.traitCollection.displayScale) else {
+            replyHandler(false,nil)
+            return
+        }
+        stop()
+        active = token
+        let container = UIView(frame: web.convert(bounds, to: parent))
+        container.clipsToBounds = true
+        container.isUserInteractionEnabled = false
+        container.accessibilityElementsHidden = true
+        parent.insertSubview(container, aboveSubview: web)
+        host = container
+        epoch = CACurrentMediaTime() - raw[28]/1000
+        duration = raw[12]
+        var face = false
+        if warming == token, let snapshot, let atlas {
+            lift(snapshot, atlas, raw, container, radius: body["radius"] as? Double ?? 18)
+            face = true
+        }
+        clearWarm()
+        #if DEBUG && targetEnvironment(simulator)
+        Self.nativeFace = face
+        Self.presented = []; Self.completed = []; Self.errors = 0
+        #endif
+        container.layer.addSublayer(pass.surface)
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 1
+        fade.toValue = 0
+        fade.beginTime = epoch + (duration-165)/1000
+        fade.duration = 0.165
+        fade.fillMode = .forwards
+        fade.isRemovedOnCompletion = false
+        pass.surface.add(fade, forKey: "embers")
+        session = pass
+        let link = CADisplayLink(target: self, selector: #selector(frame(_:)))
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 60, preferred: 60)
+        link.add(to: .main, forMode: .common)
+        display = link
+        pass.submit(raw[28])
+        replyHandler(face ? "metal-ca" : "metal",nil)
+    }
+
+    // The exact confirmation face lifts on the render server. The same
+    // 64 erasure phases as the web renderer drive the alpha-only atlas.
+    private func lift(_ image: CGImage, _ mask: CGImage, _ p: [Double], _ container: UIView, radius: Double) {
+        let size = container.bounds.size
+        let sx = size.width/(2*p[0]), sy = size.height/(2*p[1])
+        let card = CALayer()
+        card.contents = image
+        card.bounds = CGRect(x: 0, y: 0, width: p[2]*sx, height: p[3]*sy)
+        card.position = CGPoint(x: p[4]*sx, y: p[5]*sy)
+        card.masksToBounds = true
+        card.cornerRadius = radius*sx
+        card.cornerCurve = .continuous
+        let front = CALayer()
+        front.frame = card.bounds
+        front.contents = mask
+        card.mask = front
+        container.layer.addSublayer(card)
+        func animate(_ layer: CALayer, _ key: String, _ values: [Any], _ begin: Double, _ end: Double) {
+            let a = CAKeyframeAnimation(keyPath:key)
+            a.values = values
+            a.beginTime = epoch + begin/1000
+            a.duration = (end-begin)/1000
+            a.fillMode = .both
+            a.isRemovedOnCompletion = false
+            if key == "contentsRect" { a.calculationMode = .discrete }
+            layer.add(a, forKey:key)
+        }
+        var transforms = [NSValue]()
+        for i in 0...24 {
+            let t = Double(i)/24
+            let up = t*t*(3-2*t)
+            let q = pow(1-t,3.0)
+            let k = 1+(p[14]>0 ? -0.046 : 0.025)*sin(.pi*t)
+            let table = p[18]>0
+            let dx = table ? 0 : p[20]*q*sx
+            let dy = table ? -4*up*sy : p[21]*q*sy
+            let x = table ? 1+0.025*up : (1+(p[22]-1)*q)*k
+            let y = table ? x : (1+(p[23]-1)*q)*k
+            let matrix = CATransform3DScale(CATransform3DMakeTranslation(dx,dy,0),x,y,1)
+            transforms.append(NSValue(caTransform3D:matrix))
+        }
+        animate(card,"transform",transforms,0,p[9])
+        var cells = [NSValue]()
+        for i in 0..<64 {
+            let rect = CGRect(x:Double((i%8)*226+1)/1808, y:Double((i/8)*136+1)/1088,
+                              width:224.0/1808, height:134.0/1088)
+            cells.append(NSValue(cgRect:rect))
+        }
+        animate(front,"contentsRect",cells,p[8],p[10])
+        animate(card,"opacity",[1,0],p[10]-8,p[10])
+    }
+
+    @objc private func frame(_ link: CADisplayLink) {
+        let ms = (link.targetTimestamp-epoch)*1000
+        if ms >= duration || host?.window == nil || UIAccessibility.isReduceMotionEnabled { stop(); return }
+        if ms >= 0 { session?.submit(ms) }
+    }
+
+    func stop() {
+        display?.invalidate()
+        display = nil
+        session = nil
+        host?.removeFromSuperview()
+        host = nil
+        active = ""
+    }
+
+    private func clearWarm() {
+        snapshot = nil
+        atlas = nil
+        warming = ""
+    }
+}

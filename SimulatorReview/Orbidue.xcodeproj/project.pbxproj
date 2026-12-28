@@ -62,7 +62,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 62;
+				CURRENT_PROJECT_VERSION = 63;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				MARKETING_VERSION = 1.0.0;
@@ -83,7 +83,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 62;
+				CURRENT_PROJECT_VERSION = 63;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				MARKETING_VERSION = 1.0.0;
@@ -117,7 +117,12 @@
 			productReference = 35E947ADC6D6DEC1E86BC763;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
-		3F977161856419C9F1E0F9D8 = {
+		630000000000000000000001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Dissolve63.swift; sourceTree = "<group>"; };
+        630000000000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; path = Dust63.metal; sourceTree = "<group>"; };
+        630000000000000000000003 = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Fields63.h; sourceTree = "<group>"; };
+        630000000000000000000004 = {isa = PBXBuildFile; fileRef = 630000000000000000000001; };
+        630000000000000000000005 = {isa = PBXBuildFile; fileRef = 630000000000000000000002; };
+        3F977161856419C9F1E0F9D8 = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
 			path = AppDelegate.swift;
@@ -146,6 +151,7 @@
 			path = App;
 			children = (
 				3F977161856419C9F1E0F9D8,
+				630000000000000000000001, 630000000000000000000002, 630000000000000000000003,
 				F465208B4C2B40B06D2A38A9,
 				C0D5EE2947E3253C1C177D0E,
 				4E6121496868EAB240B7861F,
@@ -246,6 +252,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				0A5E58A0916C35C6C849038F,
+				630000000000000000000004, 630000000000000000000005,
 				500E318092D596ECCEB62D19,
 				3DA5E71BC0DC4F32AE7DED82,
 			);
@@ -295,7 +302,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 62;
+				CURRENT_PROJECT_VERSION = 63;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = App/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -320,7 +327,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 62;
+				CURRENT_PROJECT_VERSION = 63;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = App/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (

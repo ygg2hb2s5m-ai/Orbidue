@@ -28,7 +28,8 @@ for pose in ['table','standard','compact','regular']:
             continue
         data=json.loads(path.read_text())
         (dest/path.name).write_bytes(path.read_bytes())
-        print('FRAMES',json.dumps({k:v for k,v in data.items() if k!='intervalsMs'},sort_keys=True))
+        print('FRAMES',json.dumps({k:v for k,v in data.items() if k not in ['intervalsMs','metal']},sort_keys=True))
+        print('METAL',json.dumps({k:({a:b for a,b in v.items() if a!='intervalsMs'} if isinstance(v,dict) else v) for k,v in data.get('metal',{}).items()}))
         if not data.get('ok') or (data['pose'],data['cover'])!=(pose,cover):
             errors.append((pose,cover,data.get('error')))
         else:

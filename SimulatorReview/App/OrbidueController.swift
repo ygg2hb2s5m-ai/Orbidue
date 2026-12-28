@@ -12,6 +12,7 @@ final class OrbidueController: UIViewController, WKNavigationDelegate, WKUIDeleg
     private var currentURL: URL?
     private var processRetries = 0
     private let bridge = OrbidueBridge()
+    private let dissolve = Dissolve63()
 
     override var preferredStatusBarStyle: UIStatusBarStyle { light ? .darkContent : .lightContent }
     override var canBecomeFirstResponder: Bool { true }
@@ -42,6 +43,8 @@ final class OrbidueController: UIViewController, WKNavigationDelegate, WKUIDeleg
             TransferFixture.install(in: config, arguments: args)
         }
         #endif
+        dissolve.owner = self
+        dissolve.install(config.userContentController)
         bridge.owner = self
         config.userContentController.add(bridge, name: "orbidue")
         web = WKWebView(frame: .zero, configuration: config)
@@ -176,6 +179,7 @@ final class OrbidueController: UIViewController, WKNavigationDelegate, WKUIDeleg
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        dissolve.stop()
         if processRetries == 0, let url = currentURL {
             processRetries += 1
             load(url)
@@ -274,7 +278,7 @@ private enum TransferFixture {
 #if DEBUG && targetEnvironment(simulator)
 /// Only the Simulator test build copies Tools/MeasureFrames.js into the bundled Web folder.
 /// Keep the probe separate from the app's shared website data and document bridge.
-private final class FrameReport: NSObject, WKScriptMessageHandler {
+@MainActor private final class FrameReport: NSObject, WKScriptMessageHandler {
     private let report: URL
 
     private init(pose: String, cover: String) {
@@ -311,7 +315,9 @@ private final class FrameReport: NSObject, WKScriptMessageHandler {
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame, let result = message.body as? [String: Any] else { return }
-        write(result)
+        var report = result
+        report["metal"] = Dissolve63.metrics()
+        write(report)
     }
 }
 #endif

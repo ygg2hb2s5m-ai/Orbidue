@@ -151,9 +151,15 @@
     expect(out.handoffMs>0&&out.nextMs>0,'Missing next card or interactive undo');
     expect(out.endMs>=1450&&out.endMs<4000,'Unexpected animation duration');
     expect(items().length===1&&items()[0].name==='Bravo','Deletion failed');
+    const restoreStart=performance.now();
     action('undo').click();
     await after(()=>items().length===2,'restored entry');
     expect(items()[0].name==='Alpha','Undo restored wrong card');
+    out.restoreMs=round(performance.now()-restoreStart);
+    await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+    out.restoreTwoFramesMs=round(performance.now()-restoreStart);
+    out.nativeMode=surface?.dataset?.engine;
+    await wait(160);
     finish();
   }
   setTimeout(()=>finish('Timeout waiting for Simulator'),30000);
