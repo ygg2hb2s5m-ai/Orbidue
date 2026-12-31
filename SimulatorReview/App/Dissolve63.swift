@@ -37,35 +37,55 @@ private final class ParticlePipeline {
 }
 
 private protocol DissolvePass: AnyObject {
+    var generation: UUID { get }
     var layer: CALayer { get }
     func submit(_ ms: Double)
 }
 
+// One token owns this immutable upload and three writable frame slots.
+// The same allocations are used by quick taps and preloaded confirmations.
+private struct ParticleBuffers63 {
+    let seeds: MTLBuffer
+    let guides: [MTLBuffer]
+
+    init?(_ gpu: ParticlePipeline, _ data: Data) {
+        let count = data.count / 80
+        guard (1...2100).contains(count), count * 80 == data.count,
+              let input = data.withUnsafeBytes({ raw in
+                  gpu.device.makeBuffer(bytes: raw.baseAddress!, length: raw.count, options: .storageModeShared)
+              }) else { return nil }
+        var output = [MTLBuffer]()
+        // Hazard tracking happens per resource, not per byte range.
+        for _ in 0..<3 {
+            guard let buffer = gpu.device.makeBuffer(length: count * 128, options: .storageModePrivate) else { return nil }
+            output.append(buffer)
+        }
+        seeds = input
+        guides = output
+    }
+}
+
 private final class MetalPass: DissolvePass {
+    let generation = UUID()
     var layer: CALayer { surface }
     let surface = CAMetalLayer()
     let pipeline: ParticlePipeline
     private let inflight = DispatchSemaphore(value: 3)
-    private let seeds, guides: MTLBuffer
-    private let guideStride: Int
+    private let seeds: MTLBuffer
+    private let guides: [MTLBuffer]
     private var slot = 0
     var epoch = 0.0
     private let count, lanes: Int
     private var params: [Float]
 
-    init?(_ gpu: ParticlePipeline, _ upload: Data, _ parameters: [Float], size: CGSize, scale: CGFloat) {
+    init?(_ gpu: ParticlePipeline, _ upload: Data, _ parameters: [Float], size: CGSize, scale: CGFloat, ready: ParticleBuffers63?) {
         count = Int(parameters[31])
         lanes = Int(parameters[17])
-        let stride = (count*128 + 255) & ~255
-        guideStride = stride
         guard count > 0, count <= 2100, lanes > 0, lanes <= 48, count*lanes <= 100000,
               upload.count == count * 80,
-              let input = upload.withUnsafeBytes({ raw in
-                  gpu.device.makeBuffer(bytes: raw.baseAddress!, length: raw.count, options: .storageModeShared)
-              }),
-              let output = gpu.device.makeBuffer(length: stride*3, options: .storageModePrivate) else { return nil }
-        seeds = input
-        guides = output
+              let buffers = ready ?? ParticleBuffers63(gpu, upload) else { return nil }
+        seeds = buffers.seeds
+        guides = buffers.guides
         pipeline = gpu
         params = parameters
         surface.maximumDrawableCount = 3
@@ -80,22 +100,24 @@ private final class MetalPass: DissolvePass {
     }
 
     func submit(_ ms: Double) {
-        guard inflight.wait(timeout: .now()) == .success else { return }
+        let thread = Thread.current
+        let end = epoch + Double(params[12]) / 1000
+        guard !thread.isCancelled, inflight.wait(timeout: .now()) == .success else { return }
         autoreleasepool {
             var queued = false
             defer { if !queued { inflight.signal() } }
             let requested = CACurrentMediaTime()
             guard let drawable = surface.nextDrawable() else { return }
             let acquired = CACurrentMediaTime()
-            guard let cmd = pipeline.queue.makeCommandBuffer(),
+            // A blocked drawable request may outlive a pose switch or undo.
+            guard !thread.isCancelled, acquired < end,
+                  let cmd = pipeline.queue.makeCommandBuffer(),
                   let encoder = cmd.makeComputeCommandEncoder() else { return }
-            // Keep the previous two frames readable while this frame's
-            // compute pass writes into a separate, 256-byte-aligned slice.
-            let offset = slot * guideStride
+            let guide = guides[slot]
             params[28] = Float(max(ms, (acquired - epoch)*1000))
             encoder.setComputePipelineState(pipeline.motion)
             encoder.setBuffer(seeds, offset: 0, index: 0)
-            encoder.setBuffer(guides, offset: offset, index: 1)
+            encoder.setBuffer(guide, offset: 0, index: 1)
             params.withUnsafeBytes { encoder.setBytes($0.baseAddress!, length: $0.count, index: 2) }
             let width = pipeline.motion.threadExecutionWidth
             encoder.dispatchThreadgroups(MTLSize(width: (count+width-1)/width, height: 1, depth: 1),
@@ -108,14 +130,17 @@ private final class MetalPass: DissolvePass {
             desc.colorAttachments[0].storeAction = .store
             guard let render = cmd.makeRenderCommandEncoder(descriptor: desc) else { return }
             render.setRenderPipelineState(pipeline.light)
-            render.setVertexBuffer(seeds, offset: 0, index: 0)
-            render.setVertexBuffer(guides, offset: offset, index: 1)
+            render.setVertexBuffer(guide, offset: 0, index: 1)
             params.withUnsafeBytes { render.setVertexBytes($0.baseAddress!, length: $0.count, index: 2) }
             render.drawPrimitives(type: .point, vertexStart: 0, vertexCount: count*lanes)
             render.endEncoding()
             #if DEBUG && targetEnvironment(simulator)
+            let reportID = generation
             observe63(drawable) { stamp in
-                DispatchQueue.main.async { Dissolve63.presented.append(stamp) }
+                DispatchQueue.main.async {
+                    guard Dissolve63.reportGeneration == reportID else { return }
+                    Dissolve63.presented.append(stamp)
+                }
             }
             #endif
             cmd.addCompletedHandler { [inflight] command in
@@ -124,6 +149,7 @@ private final class MetalPass: DissolvePass {
                 let stamp = CACurrentMediaTime(), success = command.status == .completed
                 let gpuMs = (command.gpuEndTime - command.gpuStartTime)*1000
                 DispatchQueue.main.async {
+                    guard Dissolve63.reportGeneration == reportID else { return }
                     if success {
                         Dissolve63.completed.append(stamp)
                         Dissolve63.drawableMs.append((acquired - requested)*1000)
@@ -133,10 +159,11 @@ private final class MetalPass: DissolvePass {
                 }
                 #endif
             }
+            guard !thread.isCancelled, CACurrentMediaTime() < end else { return }
             queued = true
             cmd.present(drawable)
             cmd.commit()
-            slot = (slot + 1) % 3
+            slot = (slot + 1) % guides.count
         }
     }
 }
@@ -191,12 +218,15 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
     private var active = "", warming = ""
     private var snapshot: CGImage?
     private var atlas: CGImage?
+    private var cachedStream: (data: Data, buffers: ParticleBuffers63?)?
     #if DEBUG && targetEnvironment(simulator)
+    fileprivate static var reportGeneration: UUID?
     static var presented = [Double](), completed = [Double](), errors = 0
     static var software = [Double]()
     static var drawableMs = [Double](), gpuMs = [Double]()
     static var deviceName = "unavailable", nativeFace = false
     static var cardPreparation = "not-started"
+    static var streamPrepared = false
     static func metrics() -> [String: Any] {
         func stats(_ samples: [Double]) -> [String: Any] {
             let sorted = Array(Set(samples)).sorted()
@@ -204,13 +234,21 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
             return ["frames": sorted.count, "intervalsMs": gaps,
                     "fps": gaps.isEmpty ? 0 : 1000*Double(gaps.count)/gaps.reduce(0,+)]
         }
-        return ["device":deviceName, "coreAnimationCard":nativeFace, "cardPreparation":cardPreparation, "errors": errors,
+        return ["device":deviceName, "streamPrepared":streamPrepared, "coreAnimationCard":nativeFace, "cardPreparation":cardPreparation, "errors": errors,
                 "drawableWaitMs":drawableMs, "gpuExecutionMs":gpuMs,
                 "simulatorCommits":stats(software), "presented":stats(presented), "completed":stats(completed)]
     }
     #endif
 
+    @objc private func reduceMotionChanged(_ notification: Notification) {
+        guard UIAccessibility.isReduceMotionEnabled else { return }
+        stop()
+        clearWarm()
+    }
+
     func install(_ controller: WKUserContentController) {
+        NotificationCenter.default.addObserver(self, selector: #selector(reduceMotionChanged(_:)),
+            name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
         #if targetEnvironment(simulator)
         controller.addScriptMessageHandler(self, contentWorld: .page, name: "dust63")
         #endif
@@ -247,7 +285,7 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
         }
         guard !UIAccessibility.isReduceMotionEnabled else { replyHandler(false,nil); return }
         if op == "warm", let bounds = rect(body["card"], in: web),
-           let encoded = body["grid"] as? String, encoded.count < 170000,
+           let encoded = body["grid"] as? String, encoded.utf8.count < 170000,
            let lift = body["lift"] as? Double, let sweep = body["sweep"] as? Double,
            lift >= 0, sweep > lift, sweep < 1500 {
             clearWarm()
@@ -280,19 +318,42 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
             replyHandler(true,nil)
             return
         }
+        // Start the snapshot first. Send the seed packet while the dialog
+        // is open and never wait for it if the user confirms immediately.
+        if op == "stream" {
+            guard warming == token, active != token,
+                  let text = body["seeds"] as? String, text.utf8.count <= 224000,
+                  let bytes = Data(base64Encoded: text), (80...168000).contains(bytes.count),
+                  bytes.count % 80 == 0 else { replyHandler(false,nil); return }
+            let buffers = pipeline.flatMap { ParticleBuffers63($0, bytes) }
+            cachedStream = (bytes, buffers)
+            replyHandler(true,nil)
+            return
+        }
         guard op == "play", let bounds = rect(body["stage"], in: web), let parent = web.superview,
               let raw = body["params"] as? [Double], raw.count == 36,
               raw.allSatisfy({ $0.isFinite && abs($0) < 20000000 }),
               raw[0] > 0, raw[1] > 0, raw[2] > 0, raw[3] > 0, raw[9] > 0,
               raw[10] > raw[8], raw[12] > raw[10], raw[12] < 3000,
               raw[16] >= 0, raw[16] < 72, raw[28] >= 0, raw[28] < 300,
-              let encoded = body["seeds"] as? String, encoded.count < 235000,
-              let seeds = Data(base64Encoded: encoded) else { replyHandler(false,nil); return }
+              (1...2100).contains(raw[31]), raw[31].rounded() == raw[31] else { replyHandler(false,nil); return }
+        let stream = warming == token ? cachedStream : nil
+        let seeds: Data
+        if let stream, stream.data.count == Int(raw[31]) * 80 {
+            seeds = stream.data
+        } else if let encoded = body["seeds"] as? String, encoded.utf8.count <= 224000,
+                  let bytes = Data(base64Encoded: encoded), bytes.count == Int(raw[31]) * 80 {
+            seeds = bytes
+        } else {
+            replyHandler(body["seeds"] == nil ? "needs-seeds" : "invalid-seeds",nil)
+            return
+        }
         let scale = web.window?.screen.scale ?? web.traitCollection.displayScale
         let params = raw.map { Float($0) }
         var renderer: DissolvePass?
         if let gpu = pipeline {
-            renderer = MetalPass(gpu, seeds, params, size: bounds.size, scale: scale)
+            renderer = MetalPass(gpu, seeds, params, size: bounds.size, scale: scale,
+                                 ready: stream?.data.count == seeds.count ? stream?.buffers : nil)
         }
         var engine = "metal"
         #if targetEnvironment(simulator)
@@ -313,6 +374,8 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
         epoch = CACurrentMediaTime() - raw[28]/1000
         duration = raw[12]
         #if DEBUG && targetEnvironment(simulator)
+        Self.streamPrepared = stream?.data.count == seeds.count
+        Self.reportGeneration = pass.generation
         Self.nativeFace = false
         Self.cardPreparation = warming == token ? "preparing" : "no-matching-preview"
         Self.software = []; Self.drawableMs = []; Self.gpuMs = []
@@ -329,11 +392,12 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
         pass.layer.add(fade, forKey: "embers")
         session = pass
         if let metal = pass as? MetalPass {
+            let generation = metal.generation
             let clock = ParticleClock63(pass: metal, epoch: epoch, duration: duration)
             let thread = Thread { [weak self] in
                 clock.run()
                 DispatchQueue.main.async { [weak self] in
-                    if self?.active == token { self?.stop() }
+                    if self?.active == token, self?.session?.generation == generation { self?.stop() }
                 }
             }
             thread.name = "app.orbidue.particles"
@@ -450,6 +514,7 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
         rendererThread = nil
         display?.invalidate()
         display = nil
+        session?.layer.removeFromSuperlayer()
         session = nil
         host?.removeFromSuperview()
         host = nil
@@ -457,6 +522,7 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
     }
 
     private func clearWarm() {
+        cachedStream = nil
         snapshot = nil
         atlas = nil
         warming = ""
@@ -468,6 +534,7 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
 // equations and full guide / lane count, including the upper-only crop.
 // A missing drawing slot drops stale time, never a subset of the grains.
 private final class SoftwarePass: DissolvePass {
+    let generation = UUID()
     var layer: CALayer { surface }
     let surface: CALayer = CALayer()
     private let queue = DispatchQueue(label: "app.orbidue.simulator", qos: .userInteractive)
@@ -523,6 +590,7 @@ private final class SoftwarePass: DissolvePass {
                     surface.contents = frame
                     CATransaction.commit()
                     #if DEBUG
+                    guard Dissolve63.reportGeneration == generation else { return }
                     Dissolve63.software.append(CACurrentMediaTime())
                     #endif
                 }

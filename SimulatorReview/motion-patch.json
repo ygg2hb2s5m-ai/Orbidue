@@ -1,14 +1,114 @@
 {
  "Orbidue.js": [
   [
+   3476,
+   3477,
+   " if(!busy&&afterglow48&&(duoPose==='table'||reduced())){cancelAfterglow48();cancelGap47()}\n"
+  ],
+  [
+   8508,
+   8511,
+   " function releaseGrid(p,nx,ny,lift,sweep){\n  const grid=new Float32Array(nx*ny);\n"
+  ],
+  [
+   8566,
+   8566,
+   "  return grid;\n }\n function wave(p,pose,thin=Micro55.economy(),ready){\n  const {lift,sweep}=timing(p,pose);\n  const nx=thin?160:224,ny=thin?96:134,steps=63,step=(sweep-lift)/steps;\n  const grid=ready?.grid||releaseGrid(p,nx,ny,lift,sweep);\n"
+  ],
+  [
+   8575,
+   8577,
+   "  let texture=ready?.texture;\n  async function bake(){\n"
+  ],
+  [
+   8578,
+   8580,
+   "   const offscreen=typeof OffscreenCanvas==='function'&&OffscreenCanvas.prototype.convertToBlob;\n   const sheet=offscreen?new OffscreenCanvas(w*8,h*8):document.createElement('canvas');\n   if(!offscreen){sheet.width=w*8;sheet.height=h*8}\n   const ctx=sheet.getContext('2d');\n"
+  ],
+  [
+   8597,
+   8598,
+   "   const blob=offscreen?await sheet.convertToBlob({type:'image/png'}):await new Promise(done=>sheet.toBlob(done));\n   if(!blob)return;\n   texture=await new Promise((resolve,reject)=>{\n    const reader=new FileReader();\n    reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(reader.error);\n    reader.readAsDataURL(blob);\n   });\n"
+  ],
+  [
+   8626,
+   8627,
+   "   const image='url(\"'+texture+'\")';\n"
+  ],
+  [
+   8646,
+   8647,
+   " const masks=new WeakMap(),warming=new WeakMap(),contours=new WeakMap();\n function stageContour(card,data){if(card.isConnected)contours.set(card,data)}\n"
+  ],
+  [
+   8668,
+   8668,
+   "     native63.postMessage({op:'stream',token:slot.token,seeds:slot.upload}).then(ready=>{\n      if(ready===true)slot.streamReady=true;\n     }).catch(()=>{});\n"
+  ],
+  [
+   8669,
+   8671,
+   "     slot.s.front.bake().then(url=>{\n      if(!url||!card.isConnected||busy)return;\n      const img=slot.img=new Image();\n      img.src=url;img.decode?.().catch(()=>{});\n     }).catch(()=>{});\n"
+  ],
+  [
+   8744,
+   8745,
+   "  const cachedFront=contours.get(card),thin=!native&&Micro55.economy();\n  const ready=cachedFront?.key===p.key&&cachedFront.pose===duoPose&&cachedFront.thin===thin&&\n   cachedFront.dir===document.documentElement.dir?cachedFront:null;\n  const s=scene(p,box,area,radius,sample(card,p,from),wave(p,duoPose,thin,ready),duoPose);\n"
+  ],
+  [
+   9021,
+   9022,
+   " return {timing,wave,stageContour,warm,plan,imprint,origin,place,ready:card=>masks.get(card)?.front,sample,scene,move,update,prepare,allocate,draw};\n"
+  ],
+  [
+   9053,
+   9054,
+   "  if(d.type==='contour'){\n   // Geometry is deterministic for a given cover, pose, direction and\n   // resolution. No ledger text or source pixels are needed here.\n   doc.documentElement.dir=d.dir;\n   const front=space.wave(profile(d.key),d.pose,d.thin);\n   const send=texture=>postMessage({...d,grid:front.grid,texture},[front.grid.buffer]);\n   if(d.native)send(null);\n   else front.bake().then(send,()=>send(null));\n  }else if(d.type==='prepare'){\n"
+  ],
+  [
+   9104,
+   9104,
+   "    if(e.data?.type==='contour'){\n     if(job===active&&!job.playing)Space44.stageContour(card,e.data);\n     if(e.data.native)retire(job);\n     return;\n    }\n"
+  ],
+  [
+   9112,
+   9113,
+   "   if(!busy)worker.postMessage({type:'contour',key:card.dataset.paint,pose:duoPose,dir:document.documentElement.dir,\n    native:!!native63,thin:!native63&&Micro55.economy()});\n  }catch{if(active?.url===url&&active)retire(active);else if(url)URL.revokeObjectURL(url)}\n"
+  ],
+  [
+   9196,
+   9197,
+   " // Use the measured stage rectangle from the clean read phase. Asking for\n // layout after moving the card blocks both the snapshot and the first frame.\n const scale=isDuo?duoScale||1:1;\n const bounds=[area.left*scale/innerWidth,area.top*scale/innerHeight,\n  area.width*scale/innerWidth,area.height*scale/innerHeight];\n const packet={op:'play',token,params,stage:bounds,radius:plan.radius};\n if(!plan.streamReady)packet.seeds=plan.upload||encode63(s);\n"
+  ],
+  [
+   9198,
+   9199,
+   "  if(mode==='needs-seeds'&&stage.isConnected)return native63.postMessage({...packet,seeds:plan.upload||encode63(s)});\n  return mode;\n }).then(mode=>{\n  if(!mode||mode==='invalid-seeds'||mode==='needs-seeds')return fallback();\n"
+  ],
+  [
    9290,
    9290,
    "   // The next poster is already interactive. Resume its live scene once,\n   // after the last particle surface is gone (including early undo).\n   if(handedOff)Orbital55.sync();\n"
   ],
   [
+   9291,
+   9291,
+   "   motion.removeEventListener?.('change',motionChanged);\n"
+  ],
+  [
    9308,
    9311,
    "    if(plan.nativeFace&&lifted){\n     // CA and the compositor now own every changing pixel. Leave handoff\n     // and teardown on the original deadlines, independent of WebKit RAF.\n     if(ms>=s.clock.travel){\n      if(!mask.hidden)mask.hidden=true;\n      return;\n     }\n"
+  ],
+  [
+   9319,
+   9319,
+   "  const motion=matchMedia('(prefers-reduced-motion: reduce)');\n  function motionChanged(){if(reduced())finish()}\n  motion.addEventListener?.('change',motionChanged);\n"
+  ],
+  [
+   9381,
+   9382,
+   "  rasterThread62.warm(thumbnail);\n"
   ],
   [
    9559,
@@ -29,6 +129,11 @@
    9948,
    9949,
    ""
+  ],
+  [
+   16065,
+   16066,
+   " if(reduced()){cancelGap47();cancelAfterglow48()}\n"
   ]
  ],
  "Stellar55.js": [
