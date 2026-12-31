@@ -9,11 +9,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Targeted reruns can omit already-passing portrait reports.
-        lane: ${{ fromJSON(contains(github.event.head_commit.message, '[wide-only]') && '["regular","table"]' || '["regular","table","portrait"]') }}
+        # A targeted recovery uses one warm simulator for both Files tests.
+        lane: ${{ fromJSON(contains(github.event.head_commit.message, '[wide-files]') && '["wide-files"]' || '["regular","table","portrait"]') }}
     name: Orbidue 1.0.0 · ${{ matrix.lane }} · ARM64
     runs-on: macos-26
-    timeout-minutes: 27
+    timeout-minutes: 31
     defaults:
       run:
         shell: bash
@@ -86,13 +86,32 @@ jobs:
         id: install
         run: |
           xcrun simctl install "$SIM_ID" "$RUNNER_TEMP/OrbidueBuild/Build/Products/Debug-iphonesimulator/Orbidue.app"
-      - name: Exercise native sharing, Files and restore
+      - name: Measure the requested layouts
         if: always() && steps.install.outcome == 'success' && !cancelled()
         timeout-minutes: 9
         env:
-          TESTS: ${{ matrix.lane == 'regular' && 'test04DuoCSV' || matrix.lane == 'table' && 'test06TableJSON' || 'test01StandardJSON test05OuterCSV' }}
+          POSES: ${{ matrix.lane == 'wide-files' && 'table' || matrix.lane == 'portrait' && 'standard,compact' || matrix.lane }}
+        run: python3 -u measure.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: timing-${{ matrix.lane }}
+          path: SimulatorReview/captures/
+          retention-days: 14
+      - name: Let the local Files provider start before UI automation
+        if: always() && steps.install.outcome == 'success' && !cancelled()
+        timeout-minutes: 3
         run: |
           xcrun simctl terminate "$SIM_ID" app.orbidue.interactive || true
+          if xcrun simctl launch "$SIM_ID" com.apple.DocumentsApp; then
+            sleep 15
+          fi
+      - name: Exercise native sharing, Files and restore
+        if: always() && steps.install.outcome == 'success' && !cancelled()
+        timeout-minutes: 11
+        env:
+          TESTS: ${{ matrix.lane == 'wide-files' && 'test04DuoCSV test06TableJSON' || matrix.lane == 'regular' && 'test04DuoCSV' || matrix.lane == 'table' && 'test06TableJSON' || 'test01StandardJSON test05OuterCSV' }}
+        run: |
           tests=()
           for t in $TESTS; do tests+=("-only-testing:OrbidueUITests/Transfers/$t"); done
           xcodebuild test -project Orbidue.xcodeproj -scheme Orbidue \
@@ -105,18 +124,6 @@ jobs:
               exit 1
             }
           grep -E 'TRANSFER58|Test Case |Executed [0-9]+ test' captures/touch.log | cut -c1-240 | tail -42
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: transfer-${{ matrix.lane }}
-          path: SimulatorReview/captures/
-          retention-days: 14
-      - name: Measure the requested layouts
-        if: always() && steps.install.outcome == 'success' && !cancelled()
-        timeout-minutes: 9
-        env:
-          POSES: ${{ matrix.lane == 'portrait' && 'standard,compact' || matrix.lane }}
-        run: python3 -u measure.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:

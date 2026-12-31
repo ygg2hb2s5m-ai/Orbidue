@@ -99,8 +99,9 @@ final class Transfers: XCTestCase {
         saveAction.tap()
         let localNames = ["DOC.sidebar.item.On My iPhone", "On My iPhone", "我的 iPhone"]
         let saveNames = ["Save","存储","儲存","保存"]
-        // Fresh simulators start in Locations, with no save button yet.
-        guard let first = named(saveNames + localNames, 40, system:true) else { try fail("save-locations") }
+        // A new simulator may show Browse with only Tags for over 40s.
+        // Wait specifically for a writable location or a real Save action.
+        guard let first = named(saveNames + localNames, 95, system:true) else { try fail("save-locations") }
         if localNames.contains(first.label) || first.identifier.hasPrefix("DOC.sidebar.item.") {
             first.tap()
         }
