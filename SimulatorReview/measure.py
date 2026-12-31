@@ -12,7 +12,9 @@ assert info['CFBundleShortVersionString']=='1.0.0' and info['UIDeviceFamily']==[
 print('Installed iPhone build',info['CFBundleShortVersionString'])
 reports=[]
 errors=[]
-for pose in ['table','standard','compact','regular']:
+poses=os.getenv('POSES','standard,compact,regular,table').split(',')
+assert poses and set(poses)<={'standard','compact','regular','table'}
+for pose in poses:
     for cover in ['hole','moon']:
         path=container/'Documents'/('frames-'+pose+'-'+cover+'.json')
         cmd=sim+['launch','--terminate-running-process',device,bundle,'-MeasureFrames','-pose-'+pose,'-cover-'+cover]
@@ -69,7 +71,7 @@ with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as summary:
     for row in reports:
         if row.get('checks'):
             print('-',row['pose'],len(row['checks']),'checks:',', '.join(row['checks']),file=summary)
-if errors or len(reports)!=8:
+if errors or len(reports)!=2*len(poses):
     raise SystemExit(str(errors))
 def intervals(row):
     stamps = sorted(row.get('intervalsMs', []))

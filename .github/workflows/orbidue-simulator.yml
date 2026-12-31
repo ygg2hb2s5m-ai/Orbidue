@@ -6,9 +6,19 @@ permissions:
   contents: read
 jobs:
   simulator:
-    name: Orbidue 1.0.0 · four layouts · ARM64
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - lane: portrait
+            poses: standard,compact
+            tests: test01StandardJSON test05OuterCSV
+          - lane: wide
+            poses: regular,table
+            tests: test04DuoCSV test06TableJSON
+    name: Orbidue 1.0.0 · ${{ matrix.lane }} · ARM64
     runs-on: macos-26
-    timeout-minutes: 32
+    timeout-minutes: 27
     defaults:
       run:
         shell: bash
@@ -54,7 +64,7 @@ jobs:
               for phone in phones:
                   name = phone["name"]
                   if name.startswith("iPhone") and phone.get("isAvailable", True):
-                      choices.append((version, "Pro Max" in name, name, phone["udid"]))
+                      choices.append((version, name in ["iPhone 16e", "iPhone 17e", "iPhone SE (3rd generation)"], name, phone["udid"]))
           if not choices:
               raise SystemExit("No available iPhone simulator for the selected Xcode")
           version, _, name, udid = max(choices)
@@ -81,20 +91,30 @@ jobs:
         id: install
         run: |
           xcrun simctl install "$SIM_ID" "$RUNNER_TEMP/OrbidueBuild/Build/Products/Debug-iphonesimulator/Orbidue.app"
-      - name: Time real deletion and undo on both covers in each layout
+      - name: Measure the requested layouts
+        timeout-minutes: 11
+        env:
+          POSES: ${{ matrix.poses }}
         run: python3 -u measure.py
-      - name: Exercise native sharing, Files and restore in all four layouts
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: timing-${{ matrix.lane }}
+          path: SimulatorReview/captures/
+          retention-days: 14
+      - name: Exercise native sharing, Files and restore
         if: always() && steps.install.outcome == 'success' && !cancelled()
-        timeout-minutes: 12
+        timeout-minutes: 9
+        env:
+          TESTS: ${{ matrix.tests }}
         run: |
           xcrun simctl terminate "$SIM_ID" app.orbidue.interactive || true
+          tests=()
+          for t in $TESTS; do tests+=("-only-testing:OrbidueUITests/Transfers/$t"); done
           xcodebuild test -project Orbidue.xcodeproj -scheme Orbidue \
             -configuration Debug -destination "platform=iOS Simulator,id=$SIM_ID" \
             -derivedDataPath "$RUNNER_TEMP/OrbidueBuild" -parallel-testing-enabled NO \
-            -only-testing:OrbidueUITests/Transfers/test01StandardJSON \
-            -only-testing:OrbidueUITests/Transfers/test04DuoCSV \
-            -only-testing:OrbidueUITests/Transfers/test05OuterCSV \
-            -only-testing:OrbidueUITests/Transfers/test06TableJSON \
+            "${tests[@]}" \
             -resultBundlePath "$RUNNER_TEMP/Transfer.xcresult" >captures/touch.log 2>&1 || {
               grep -E 'TRANSFER58|Test Case |error:|failed' captures/touch.log | cut -c1-350 | tail -48 || true
               xcrun xcresulttool export attachments --path "$RUNNER_TEMP/Transfer.xcresult" --output-path captures/diagnostics || true
@@ -104,6 +124,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: orbidue-frame-intervals
+          name: results-${{ matrix.lane }}
           path: SimulatorReview/captures/
           retention-days: 14
