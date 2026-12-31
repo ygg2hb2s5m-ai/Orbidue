@@ -120,8 +120,20 @@ final class Transfers: XCTestCase {
         app.terminate()
 
         try launch("import57")
-        if let choose = named(["Choose File","Choose Files","Browse…","Choose File…","选取文件","選擇檔案"],4,system:true) { choose.tap() }
+        // WebKit can miss a coordinate tap while the system is still
+        // bringing a freshly launched app to the foreground. Retry opening
+        // the chooser once only when the original button is still exposed.
+        let chooseNames = ["Choose File","Choose Files","Browse…","Choose File…","选取文件","選擇檔案"]
+        if let choose = named(chooseNames, 4, system:true) { choose.tap() }
         var doc = file(12)
+        if doc == nil, let source = row("Transfer import57", timeout:1),
+           source.isHittable, row("Confirm import", timeout:1) == nil,
+           named(chooseNames + ["Recents","Browse","Cancel","取消","Open"],1,system:true) == nil {
+            log("retry unhandled document chooser tap")
+            try touch("Transfer import57")
+            if let choose = named(chooseNames, 4, system:true) { choose.tap() }
+            doc = file(12)
+        }
         if doc == nil {
             for label in ["DOC.sidebar.item.On My iPhone", "Browse", "DOC.sidebar.item.On My iPhone"] {
                 if let location = named([label], 3, system:true) {
@@ -134,9 +146,24 @@ final class Transfers: XCTestCase {
         guard let target = doc else { try fail("pick-document") }
         log("Files selected \(target.label)")
         capture("open-dialog")
-        target.tap()
-        if let open = named(["Open"], 1, system:true), open.isEnabled { open.tap() }
-        guard row("Confirm import", timeout:26) != nil else { try fail("file-preview") }
+        // A provider can expose its cell while Files is still animating.
+        // Act only on this test's unique filename, never on another row.
+        func selectDocument(_ item: XCUIElement) {
+            Thread.sleep(forTimeInterval:0.45)
+            item.tap()
+            if let open = named(["Open","打开","打開"], 2, system:true),
+               open.isEnabled && open.isHittable { open.tap() }
+        }
+        selectDocument(target)
+        var preview = row("Confirm import", timeout:10)
+        if preview == nil, let same = file(1), same.isHittable,
+           named(["Browse","Recents","Cancel","取消","On My iPhone"], 1, system:true) != nil,
+           row("Confirm import", timeout:1) == nil {
+            log("retry file selection still in Files")
+            selectDocument(same)
+        }
+        if preview == nil { preview = row("Confirm import", timeout:26) }
+        guard preview != nil else { try fail("file-preview") }
         capture("import-preview")
         try touch("Confirm import")
         guard row("Verified transfer", timeout:22) != nil else { try fail("verify-persisted-values") }
