@@ -89,5 +89,13 @@ with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as summary:
         metric='simulatorCommits' if mode.startswith('sim-cpu') else 'completed'
         if not mode.startswith(('metal','sim-cpu')) or metal.get('errors') or metal.get(metric,{}).get('frames',0)<4:
             errors.append((row['pose'],row['cover'],'Native renderer did not complete the draw'))
+    # A successful particle pass alone can conceal an always-disabled
+    # card layer. Require one successful handoff per layout on this host.
+    for layout in poses:
+        group = [r for r in reports if r["pose"] == layout]
+        reasons = [r["metal"].get("cardPreparation", "unavailable") for r in group]
+        print("-", layout, "card preparation:", ", ".join(reasons), file=summary)
+        if not any(r["metal"].get("coreAnimationCard") for r in group):
+            errors.append((layout, "Core Animation never attached", reasons))
 if errors:
     raise SystemExit(str(errors))

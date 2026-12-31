@@ -283,7 +283,10 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
         // texture raced the tap, let CA join the same clock during the
         // lift. Never make the first particle, commit or undo wait for it.
         let radius = body["radius"] as? Double ?? 18
-        let cutoff = epoch + min(0.19, max(0, raw[8] / 1000 - 0.035))
+        // Index 8 is the erosion START (zero for full-screen poses).
+        // Index 9 is the travel duration used by the CA transform below.
+        let travelEnds = epoch + raw[9] / 1000
+        let cutoff = min(epoch + 0.19, travelEnds - 0.035)
         func attachIfReady() {
             guard self.active == token, self.host === container, self.warming == token else {
                 replyHandler(engine, nil)
@@ -293,7 +296,7 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
             // A delayed main-thread callback can miss the poll deadline
             // even when both textures were ready during the lift.
             if let image = self.snapshot, let mask = self.atlas,
-               CACurrentMediaTime() - self.epoch < raw[8] / 1000 {
+               CACurrentMediaTime() < travelEnds {
                 self.lift(image, mask, raw, container, radius: radius)
                 self.clearWarm()
                 #if DEBUG && targetEnvironment(simulator)
