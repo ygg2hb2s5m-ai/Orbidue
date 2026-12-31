@@ -60,7 +60,7 @@ struct Ray63 {
     float4 path;       // projected displacement, magnification, exposure
     float4 motion;     // velocity, streamline curl
     float4 colour;     // released colour, luminance
-    float4 pigment;    // sampled surface, radius multiplier
+    float4 pigment;    // mixed surface tint, radius multiplier
     float4 rim;        // photon front strength, radius, age, time to extinction
     float4 brush;      // geometry, direction, tail, drift scale
     float4 grain;      // cell index, phase, precession and flare
@@ -218,7 +218,10 @@ kernel void guide63(device const Seed63* seeds ,
     ray.path=float4(screen.xy-origin,screen.z,exposure);
     ray.motion=float4(velocity,curl);
     ray.colour=float4(mix(pigment,colour,ease45(age/76.0f)),g.energy);
-    ray.pigment=float4(pigment,g.zoom);
+    // All lanes in this carrier sample the same source colour. Compute
+    // it once rather than fetching and unpacking the seed in every vertex.
+    const float3 surface=mix(pigment,rgb63(uint(a.paint.y)),.59f-.29f*g.energy);
+    ray.pigment=float4(surface,g.zoom);
     ray.rim=float4(pulse*pulse,radius,age,end-a.clock.x);
     ray.brush=float4(float(g.kind),g.phase+g.twirl*ms*.008f,p[8].y,gravity?.52f:comet?.81f:1.0f);
     ray.grain=float4(float(g.index),g.phase,p[8].z,g.flare?1.0f:0.0f);
@@ -297,8 +300,7 @@ vertex Light63 spark63(device const Seed63* seeds ,
     alpha*=ease45(edge/(table?24.0f:10.0f));
     if(alpha<.002f) return out;
 
-    const float3 surface=mix(ray.pigment.rgb,rgb63(uint(seeds[i].paint.y)),.59f-.29f*energy);
-    const float3 tint=mix(surface,ray.colour.rgb,.27f+.44f*fly);
+    const float3 tint=mix(ray.pigment.rgb,ray.colour.rgb,.27f+.44f*fly);
     const float shimmer=(kind==1.0f?.11f*fabs(cos(ray.brush.y+phase)):0.0f);
     const float3 colour=mix(tint,float3(.94f,.93f,1.0f),min(.48f,(heat+shock)*(.13f+.22f*energy)+shimmer));
     const float diameter=(.26f+.4f*salt+.22f*energy+.06f*heat)*sqrt(dep)*(.85f+.15f*ray.pigment.w);
@@ -405,41 +407,33 @@ extern "C" void render63(const float *seeds,const float *params,unsigned char *p
 #endif
 #include <cstring>
 
-// One byte of straight alpha per texel. The 64 phases are arranged in
-// eight rows. Replicated 1-pixel gutters prevent bilinear tile bleeding.
-static void makeAlpha63(const float *grid, float lift, float sweep, unsigned char *mask) {
+// Expand directly into the final premultiplied black RGBA image. WebKit
+// supplies an ordered release time for each texel; only the four or five
+// transition phases need smoothstep, the rest are fully opaque or clear.
+extern "C" void bakeMask63(const float *grid,float lift,float sweep,unsigned char *rgba) {
     constexpr int cols=224, rows=134, tileW=cols+2, tileH=rows+2, stride=8*tileW;
-    if(!grid || !mask || !(sweep>lift)) return;
+    if(!grid || !rgba || !(sweep>lift)) return;
     const double duration=double(sweep)-lift;
     const double step=duration/63.0, feather=37.0*duration/560.0;
     for(int k=0;k<64;++k) {
-        unsigned char *tile=mask+(k/8)*tileH*stride+(k%8)*tileW;
+        unsigned char *tile=rgba+4*((k/8)*tileH*stride+(k%8)*tileW);
         const double time=lift+k*step;
+        const double low=time-feather*.5, high=time+feather*.5;
         for(int j=0;j<rows;++j) {
             const float *src=grid+j*cols;
-            unsigned char *row=tile+(j+1)*stride;
-            if(k==0 || k==63) {
-                std::memset(row,k==0?255:0,tileW);
-                continue;
-            }
+            unsigned char *row=tile+4*(j+1)*stride;
             for(int i=0;i<cols;++i) {
-                const double progress=.5+(double(src[i])-time)/feather;
-                const double x=progress<0.0?0.0:progress>1.0?1.0:progress;
-                row[i+1]=static_cast<unsigned char>(255.0*(x*x*(3.0-2.0*x))+.5);
+                unsigned char alpha=0;
+                if(k==0 || (k!=63 && src[i]>=high)) alpha=255;
+                else if(k!=63 && src[i]>low) {
+                    const double x=.5+(double(src[i])-time)/feather;
+                    alpha=static_cast<unsigned char>(255.0*(x*x*(3.0-2.0*x))+.5);
+                }
+                row[4*(i+1)+3]=alpha;
             }
-            row[0]=row[1]; row[cols+1]=row[cols];
+            row[3]=row[7]; row[4*(cols+1)+3]=row[4*cols+3];
         }
-        std::memcpy(tile,tile+stride,tileW);
-        std::memcpy(tile+(rows+1)*stride,tile+rows*stride,tileW);
+        std::memcpy(tile,tile+4*stride,4*tileW);
+        std::memcpy(tile+4*(rows+1)*stride,tile+4*rows*stride,4*tileW);
     }
-}
-
-#include <memory>
-// A regular premultiplied RGBA image lets Core Animation use the alpha
-// channel consistently even when a device cannot upload A8 layer contents.
-extern "C" void bakeMask63(const float *grid,float lift,float sweep,unsigned char *rgba) {
-    constexpr int count=1808*1088;
-    auto alpha=std::make_unique<unsigned char[]>(count);
-    makeAlpha63(grid,lift,sweep,alpha.get());
-    for(int i=0;i<count;i++) rgba[4*i+3]=alpha[i];
 }

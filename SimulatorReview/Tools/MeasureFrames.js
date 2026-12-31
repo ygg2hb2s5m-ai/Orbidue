@@ -153,6 +153,7 @@
     const nextSelector=pose==='regular'?'#dc-view .dc-ticket':pose==='table'?'#duo-side .dc-ticket':'#dc-view .dc-ticket';
     let t0=0,stage,surface;
     const observe=()=>{
+      if(out.prepaintMs==null&&phone.hasAttribute('data-prepaint'))out.prepaintMs=round(performance.now()-t0);
       if(!stage)stage=q('.del67-stage');
       if(stage&&!out.bounds){
         out.bounds={width:stage.offsetWidth,height:stage.offsetHeight,screen:stage.dataset.screen||'full',
@@ -175,10 +176,11 @@
       }
     };
     const monitor=new MutationObserver(observe);
-    monitor.observe(phone,{childList:true,subtree:true,attributes:true,attributeFilter:['inert','hidden','data-afterglow']});
+    monitor.observe(phone,{childList:true,subtree:true,attributes:true,attributeFilter:['inert','hidden','data-afterglow','data-prepaint']});
     const started=performance.now();
     t0=started;
     confirm.click();
+    out.confirmMs=round(performance.now()-t0);
     observe();
     await new Promise((resolve,reject)=>{
       function sample(timestamp){
@@ -202,6 +204,7 @@
     monitor.disconnect();
     const gaps=stamps.slice(1).map((v,i)=>v-stamps[i]);
     out.frames=stamps.length;
+    out.firstRafMs=round(stamps[0]-t0);
     const handoff=pose==='table'?1050:720;
     out.handoffGapMs=round(Math.max(0,...gaps.filter((g,i)=>
       stamps[i+1]-started>=handoff-50&&stamps[i]-started<=out.nextMs+16)));

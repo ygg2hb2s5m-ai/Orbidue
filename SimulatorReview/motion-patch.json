@@ -1,19 +1,56 @@
 {
  "Orbidue.js": [
   [
-   8499,
-   8502,
-   " // One normalized time field drives both the mask and particle births.\n // Warm masks use a padded atlas. A cold confirm samples the same field.\n"
+   9290,
+   9290,
+   "   // The next poster is already interactive. Resume its live scene once,\n   // after the last particle surface is gone (including early undo).\n   if(handedOff)Orbital55.sync();\n"
   ],
   [
-   8678,
-   8679,
-   "  if(!entrance){prime();return}\n  // WKWebView may deliver animation.finished *after* a quick confirmation\n  // on a busy device. Prime once at the end of the visual duration even\n  // when the rendering process hasn't scheduled a new animation frame.\n  let deadline;\n  if(native63){\n   const ms=entrance.effect?.getTiming().duration;\n   if(Number.isFinite(ms))deadline=setTimeout(()=>{\n    if(warming.get(card)!==token||!card.isConnected||busy||reduced())return;\n    if(entrance.playState==='running')entrance.finish();\n    prime();\n   },ms+8);\n  }\n  entrance.finished.then(()=>{clearTimeout(deadline);prime()},()=>clearTimeout(deadline));\n"
+   9308,
+   9311,
+   "    if(plan.nativeFace&&lifted){\n     // CA and the compositor now own every changing pixel. Leave handoff\n     // and teardown on the original deadlines, independent of WebKit RAF.\n     if(ms>=s.clock.travel){\n      if(!mask.hidden)mask.hidden=true;\n      return;\n     }\n"
   ],
   [
-   9385,
-   9386,
-   "  if(!e.isPrimary||e.button!==0||busy||reduced())return;\n  if(native63)Space44.warm(thumbnail);\n  else Space44.imprint(thumbnail);\n"
+   9559,
+   9559,
+   "   if(isDuo){\n    // Match the eventual right rail in the detached tree, before first\n    // layout. Do not rewrite accessibility hints on the mounted timeline.\n    for(const b of fragment.content.querySelectorAll('button[aria-label]'))if(!b.title)b.title=b.getAttribute('aria-label');\n    for(const b of fragment.content.querySelectorAll('.dc-header [data-do=add],.dc-header [data-do=archiveView],.dc-header [data-do=searchDeck],.dc-actions [data-do=edit],.dc-backline [data-do=more]'))b.classList.add('r54-target');\n   }\n"
+  ],
+  [
+   9778,
+   9779,
+   "  if(!prepared.mounted)for(const b of content.querySelectorAll('button[aria-label]'))if(!b.title)b.title=b.getAttribute('aria-label');\n"
+  ],
+  [
+   9947,
+   9947,
+   "  phone.setAttribute('data-dissolving','');\n"
+  ],
+  [
+   9948,
+   9949,
+   ""
+  ]
+ ],
+ "Stellar55.js": [
+  [
+   1249,
+   1249,
+   " // finish() wakes the cover after the tail, including interruption.\n // A pointer can still take control immediately. No polling, extra\n // canvas allocation or texture upload in the WebGL/Metal overlap.\n if(!eye.rect&&device?.querySelector('.del67-stage[data-afterglow]')){\n  mode='handoff';return;\n }\n"
+  ],
+  [
+   1255,
+   1263,
+   ""
+  ],
+  [
+   1332,
+   1333,
+   " if(priority>1&&!paused()&&!frozen&&!device?.querySelector('.del67-stage[data-afterglow]')&&nowMs()>holdUntil63&&nowMs()>scrollUntil&&!node.closest('[inert]'))Deep55.prepare?.(key);\n"
+  ],
+  [
+   1334,
+   1336,
+   " // Attaching a batch of offscreen cards must not serialize layout.\n // Read crop alignment only when the first live frame needs it.\n let align=owner?.matches('.sg-pass')?'50% 50%':null;\n const state={node,key,img,get align(){\n  return align??=getComputedStyle(node.querySelector('.cos37-stage')||node.parentElement).backgroundPosition;\n },owner,priority,gain:phases.get(key)||0,last:clock,level:0,slow:0,fast:0};\n"
   ]
  ]
 }

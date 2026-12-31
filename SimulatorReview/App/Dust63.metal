@@ -13,7 +13,7 @@ struct Ray63 {
     float4 path;       // projected displacement, magnification, exposure
     float4 motion;     // velocity, streamline curl
     float4 colour;     // released colour, luminance
-    float4 pigment;    // sampled surface, radius multiplier
+    float4 pigment;    // mixed surface tint, radius multiplier
     float4 rim;        // photon front strength, radius, age, time to extinction
     float4 brush;      // geometry, direction, tail, drift scale
     float4 grain;      // cell index, phase, precession and flare
@@ -171,7 +171,10 @@ kernel void guide63(device const Seed63* seeds [[buffer(0)]],
     ray.path=float4(screen.xy-origin,screen.z,exposure);
     ray.motion=float4(velocity,curl);
     ray.colour=float4(mix(pigment,colour,ease45(age/76.0f)),g.energy);
-    ray.pigment=float4(pigment,g.zoom);
+    // All lanes in this carrier sample the same source colour. Compute
+    // it once rather than fetching and unpacking the seed in every vertex.
+    const float3 surface=mix(pigment,rgb63(uint(a.paint.y)),.59f-.29f*g.energy);
+    ray.pigment=float4(surface,g.zoom);
     ray.rim=float4(pulse*pulse,radius,age,end-a.clock.x);
     ray.brush=float4(float(g.kind),g.phase+g.twirl*ms*.008f,p[8].y,gravity?.52f:comet?.81f:1.0f);
     ray.grain=float4(float(g.index),g.phase,p[8].z,g.flare?1.0f:0.0f);
@@ -250,8 +253,7 @@ vertex Light63 spark63(device const Seed63* seeds [[buffer(0)]],
     alpha*=ease45(edge/(table?24.0f:10.0f));
     if(alpha<.002f) return out;
 
-    const float3 surface=mix(ray.pigment.rgb,rgb63(uint(seeds[i].paint.y)),.59f-.29f*energy);
-    const float3 tint=mix(surface,ray.colour.rgb,.27f+.44f*fly);
+    const float3 tint=mix(ray.pigment.rgb,ray.colour.rgb,.27f+.44f*fly);
     const float shimmer=(kind==1.0f?.11f*fabs(cos(ray.brush.y+phase)):0.0f);
     const float3 colour=mix(tint,float3(.94f,.93f,1.0f),min(.48f,(heat+shock)*(.13f+.22f*energy)+shimmer));
     const float diameter=(.26f+.4f*salt+.22f*energy+.06f*heat)*sqrt(dep)*(.85f+.15f*ray.pigment.w);

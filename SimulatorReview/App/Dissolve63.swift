@@ -45,21 +45,25 @@ private final class MetalPass: DissolvePass {
     var layer: CALayer { surface }
     let surface = CAMetalLayer()
     let pipeline: ParticlePipeline
-    private let work = DispatchQueue(label: "app.orbidue.dissolve", qos: .userInteractive)
     private let inflight = DispatchSemaphore(value: 3)
     private let seeds, guides: MTLBuffer
+    private let guideStride: Int
+    private var slot = 0
+    var epoch = 0.0
     private let count, lanes: Int
     private var params: [Float]
 
     init?(_ gpu: ParticlePipeline, _ upload: Data, _ parameters: [Float], size: CGSize, scale: CGFloat) {
         count = Int(parameters[31])
         lanes = Int(parameters[17])
+        let stride = (count*128 + 255) & ~255
+        guideStride = stride
         guard count > 0, count <= 2100, lanes > 0, lanes <= 48, count*lanes <= 100000,
               upload.count == count * 80,
               let input = upload.withUnsafeBytes({ raw in
                   gpu.device.makeBuffer(bytes: raw.baseAddress!, length: raw.count, options: .storageModeShared)
               }),
-              let output = gpu.device.makeBuffer(length: count*128, options: .storageModePrivate) else { return nil }
+              let output = gpu.device.makeBuffer(length: stride*3, options: .storageModePrivate) else { return nil }
         seeds = input
         guides = output
         pipeline = gpu
@@ -77,54 +81,101 @@ private final class MetalPass: DissolvePass {
 
     func submit(_ ms: Double) {
         guard inflight.wait(timeout: .now()) == .success else { return }
-        work.async { [self] in
-            autoreleasepool {
-                var queued = false
-                defer { if !queued { inflight.signal() } }
-                guard let drawable = surface.nextDrawable(),
-                      let cmd = pipeline.queue.makeCommandBuffer(),
-                      let encoder = cmd.makeComputeCommandEncoder() else { return }
-                params[28] = Float(ms)
-                encoder.setComputePipelineState(pipeline.motion)
-                encoder.setBuffer(seeds, offset: 0, index: 0)
-                encoder.setBuffer(guides, offset: 0, index: 1)
-                params.withUnsafeBytes { encoder.setBytes($0.baseAddress!, length: $0.count, index: 2) }
-                let width = pipeline.motion.threadExecutionWidth
-                encoder.dispatchThreadgroups(MTLSize(width: (count+width-1)/width, height: 1, depth: 1),
-                                             threadsPerThreadgroup: MTLSize(width: width, height: 1, depth: 1))
-                encoder.endEncoding()
-                let desc = MTLRenderPassDescriptor()
-                desc.colorAttachments[0].texture = drawable.texture
-                desc.colorAttachments[0].loadAction = .clear
-                desc.colorAttachments[0].clearColor = MTLClearColorMake(0,0,0,0)
-                desc.colorAttachments[0].storeAction = .store
-                guard let render = cmd.makeRenderCommandEncoder(descriptor: desc) else { return }
-                render.setRenderPipelineState(pipeline.light)
-                render.setVertexBuffer(seeds, offset: 0, index: 0)
-                render.setVertexBuffer(guides, offset: 0, index: 1)
-                params.withUnsafeBytes { render.setVertexBytes($0.baseAddress!, length: $0.count, index: 2) }
-                render.drawPrimitives(type: .point, vertexStart: 0, vertexCount: count*lanes)
-                render.endEncoding()
+        autoreleasepool {
+            var queued = false
+            defer { if !queued { inflight.signal() } }
+            let requested = CACurrentMediaTime()
+            guard let drawable = surface.nextDrawable() else { return }
+            let acquired = CACurrentMediaTime()
+            guard let cmd = pipeline.queue.makeCommandBuffer(),
+                  let encoder = cmd.makeComputeCommandEncoder() else { return }
+            // Keep the previous two frames readable while this frame's
+            // compute pass writes into a separate, 256-byte-aligned slice.
+            let offset = slot * guideStride
+            params[28] = Float(max(ms, (acquired - epoch)*1000))
+            encoder.setComputePipelineState(pipeline.motion)
+            encoder.setBuffer(seeds, offset: 0, index: 0)
+            encoder.setBuffer(guides, offset: offset, index: 1)
+            params.withUnsafeBytes { encoder.setBytes($0.baseAddress!, length: $0.count, index: 2) }
+            let width = pipeline.motion.threadExecutionWidth
+            encoder.dispatchThreadgroups(MTLSize(width: (count+width-1)/width, height: 1, depth: 1),
+                                         threadsPerThreadgroup: MTLSize(width: width, height: 1, depth: 1))
+            encoder.endEncoding()
+            let desc = MTLRenderPassDescriptor()
+            desc.colorAttachments[0].texture = drawable.texture
+            desc.colorAttachments[0].loadAction = .clear
+            desc.colorAttachments[0].clearColor = MTLClearColorMake(0,0,0,0)
+            desc.colorAttachments[0].storeAction = .store
+            guard let render = cmd.makeRenderCommandEncoder(descriptor: desc) else { return }
+            render.setRenderPipelineState(pipeline.light)
+            render.setVertexBuffer(seeds, offset: 0, index: 0)
+            render.setVertexBuffer(guides, offset: offset, index: 1)
+            params.withUnsafeBytes { render.setVertexBytes($0.baseAddress!, length: $0.count, index: 2) }
+            render.drawPrimitives(type: .point, vertexStart: 0, vertexCount: count*lanes)
+            render.endEncoding()
+            #if DEBUG && targetEnvironment(simulator)
+            observe63(drawable) { stamp in
+                DispatchQueue.main.async { Dissolve63.presented.append(stamp) }
+            }
+            #endif
+            cmd.addCompletedHandler { [inflight] command in
+                inflight.signal()
                 #if DEBUG && targetEnvironment(simulator)
-                observe63(drawable) { stamp in
-                    DispatchQueue.main.async { Dissolve63.presented.append(stamp) }
+                let stamp = CACurrentMediaTime(), success = command.status == .completed
+                let gpuMs = (command.gpuEndTime - command.gpuStartTime)*1000
+                DispatchQueue.main.async {
+                    if success {
+                        Dissolve63.completed.append(stamp)
+                        Dissolve63.drawableMs.append((acquired - requested)*1000)
+                        if gpuMs.isFinite && gpuMs > 0 { Dissolve63.gpuMs.append(gpuMs) }
+                    }
+                    else { Dissolve63.errors += 1 }
                 }
                 #endif
-                cmd.addCompletedHandler { [inflight] command in
-                    inflight.signal()
-                    #if DEBUG && targetEnvironment(simulator)
-                    let stamp = CACurrentMediaTime(), success = command.status == .completed
-                    DispatchQueue.main.async {
-                        if success { Dissolve63.completed.append(stamp) }
-                        else { Dissolve63.errors += 1 }
-                    }
-                    #endif
-                }
-                queued = true
-                cmd.present(drawable)
-                cmd.commit()
+            }
+            queued = true
+            cmd.present(drawable)
+            cmd.commit()
+            slot = (slot + 1) % 3
+        }
+    }
+}
+
+// Keep the particle clock off WebKit's UI thread. The display callback
+// encodes one frame directly, with no FIFO of missed vsync requests. Only
+// the owner creates, attaches and removes layers, all on the main thread.
+private final class ParticleClock63: NSObject {
+    private let pass: MetalPass
+    private let epoch: Double
+    private let end: Double
+
+    init(pass: MetalPass, epoch: Double, duration: Double) {
+        self.pass = pass
+        self.epoch = epoch
+        self.end = epoch + duration / 1000
+    }
+
+    func run() {
+        pass.epoch = epoch
+        let link = CADisplayLink(target: self, selector: #selector(step(_:)))
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 60, preferred: 60)
+        link.add(to: .current, forMode: .default)
+        defer { link.invalidate() }
+        let thread = Thread.current
+        if !thread.isCancelled && CACurrentMediaTime() < end {
+            pass.submit((CACurrentMediaTime() - epoch) * 1000)
+        }
+        // A suspended display link must not keep the short-lived thread alive.
+        while !thread.isCancelled && CACurrentMediaTime() < end {
+            autoreleasepool {
+                _ = RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.1))
             }
         }
+    }
+
+    @objc private func step(_ link: CADisplayLink) {
+        guard !Thread.current.isCancelled, link.targetTimestamp < end else { return }
+        pass.submit((link.targetTimestamp - epoch) * 1000)
     }
 }
 
@@ -135,6 +186,7 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
     private var session: DissolvePass?
     private var host: UIView?
     private var display: CADisplayLink?
+    private var rendererThread: Thread?
     private var epoch = 0.0, duration = 0.0
     private var active = "", warming = ""
     private var snapshot: CGImage?
@@ -142,6 +194,7 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
     #if DEBUG && targetEnvironment(simulator)
     static var presented = [Double](), completed = [Double](), errors = 0
     static var software = [Double]()
+    static var drawableMs = [Double](), gpuMs = [Double]()
     static var deviceName = "unavailable", nativeFace = false
     static var cardPreparation = "not-started"
     static func metrics() -> [String: Any] {
@@ -152,6 +205,7 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
                     "fps": gaps.isEmpty ? 0 : 1000*Double(gaps.count)/gaps.reduce(0,+)]
         }
         return ["device":deviceName, "coreAnimationCard":nativeFace, "cardPreparation":cardPreparation, "errors": errors,
+                "drawableWaitMs":drawableMs, "gpuExecutionMs":gpuMs,
                 "simulatorCommits":stats(software), "presented":stats(presented), "completed":stats(completed)]
     }
     #endif
@@ -261,7 +315,7 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
         #if DEBUG && targetEnvironment(simulator)
         Self.nativeFace = false
         Self.cardPreparation = warming == token ? "preparing" : "no-matching-preview"
-        Self.software = []
+        Self.software = []; Self.drawableMs = []; Self.gpuMs = []
         Self.presented = []; Self.completed = []; Self.errors = 0
         #endif
         container.layer.addSublayer(pass.layer)
@@ -274,11 +328,25 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
         fade.isRemovedOnCompletion = false
         pass.layer.add(fade, forKey: "embers")
         session = pass
-        let link = CADisplayLink(target: self, selector: #selector(frame(_:)))
-        link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 60, preferred: 60)
-        link.add(to: .main, forMode: .common)
-        display = link
-        pass.submit(raw[28])
+        if let metal = pass as? MetalPass {
+            let clock = ParticleClock63(pass: metal, epoch: epoch, duration: duration)
+            let thread = Thread { [weak self] in
+                clock.run()
+                DispatchQueue.main.async { [weak self] in
+                    if self?.active == token { self?.stop() }
+                }
+            }
+            thread.name = "app.orbidue.particles"
+            thread.qualityOfService = .userInteractive
+            rendererThread = thread
+            thread.start()
+        } else {
+            let link = CADisplayLink(target: self, selector: #selector(frame(_:)))
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 60, preferred: 60)
+            link.add(to: .main, forMode: .common)
+            display = link
+            pass.submit(raw[28])
+        }
         // Metal and the WebKit lift are already moving. If preparing the
         // texture raced the tap, let CA join the same clock during the
         // lift. Never make the first particle, commit or undo wait for it.
@@ -378,6 +446,8 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
     }
 
     func stop() {
+        rendererThread?.cancel()
+        rendererThread = nil
         display?.invalidate()
         display = nil
         session = nil
