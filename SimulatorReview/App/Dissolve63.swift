@@ -257,14 +257,8 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
         host = container
         epoch = CACurrentMediaTime() - raw[28]/1000
         duration = raw[12]
-        var face = false
-        if warming == token, let snapshot, let atlas {
-            lift(snapshot, atlas, raw, container, radius: body["radius"] as? Double ?? 18)
-            face = true
-        }
-        clearWarm()
         #if DEBUG && targetEnvironment(simulator)
-        Self.nativeFace = face
+        Self.nativeFace = false
         Self.software = []
         Self.presented = []; Self.completed = []; Self.errors = 0
         #endif
@@ -283,7 +277,34 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
         link.add(to: .main, forMode: .common)
         display = link
         pass.submit(raw[28])
-        replyHandler(face ? engine + "-ca" : engine,nil)
+        // Metal and the WebKit lift are already moving. If preparing the
+        // texture raced the tap, let CA join the same clock during the
+        // lift. Never make the first particle, commit or undo wait for it.
+        let radius = body["radius"] as? Double ?? 18
+        let cutoff = epoch + min(0.16, max(0, raw[8] / 1000 - 0.035))
+        func attachIfReady() {
+            guard self.active == token, self.host === container, self.warming == token else {
+                replyHandler(engine, nil)
+                return
+            }
+            let remaining = cutoff - CACurrentMediaTime()
+            if let image = self.snapshot, let mask = self.atlas, remaining > 0 {
+                self.lift(image, mask, raw, container, radius: radius)
+                self.clearWarm()
+                #if DEBUG && targetEnvironment(simulator)
+                Self.nativeFace = true
+                #endif
+                replyHandler(engine + "-ca", nil)
+            } else if remaining > 0 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + min(remaining, 1.0 / 60.0)) {
+                    attachIfReady()
+                }
+            } else {
+                self.clearWarm()
+                replyHandler(engine, nil)
+            }
+        }
+        attachIfReady()
     }
 
     // The exact confirmation face lifts on the render server. The same
@@ -302,7 +323,7 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
         front.frame = card.bounds
         front.contents = mask
         card.mask = front
-        container.layer.addSublayer(card)
+        container.layer.insertSublayer(card, at: 0)
         func animate(_ layer: CALayer, _ key: String, _ values: [Any], _ begin: Double, _ end: Double) {
             let a = CAKeyframeAnimation(keyPath:key)
             a.values = values

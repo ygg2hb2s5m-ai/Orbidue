@@ -1,29 +1,19 @@
 {
  "Orbidue.js": [
   [
-   6923,
-   6925,
-   " if(e.key!=='Escape'||busy||e.isComposing||e.defaultPrevented)return;\n // The regular two-pane deck always selects a detail. Escape should close\n // the visible search field before trying to dismiss that detail.\n if(layer.firstChild)close();\n else if(searching&&(!selected||duoPose==='regular'&&data.tab==='deck')){\n  e.preventDefault();\n  go('searchDeck');\n  phone.querySelector(isDuo?'[data-r54=searchDeck]':'button[data-do=searchDeck]')?.focus({preventScroll:true});\n }else if(selected)back();\n else if(data.tab==='prefs'&&!pickState56)settings31.back();\n"
+   8601,
+   8601,
+   "  // A quick confirmation can beat prewarming, especially on a cold\n  // WKWebView. Never encode a 64-frame PNG in the playing animation.\n  // Sample only the visible phase from the same feathered release map.\n  function coldMask(node){\n   const tile=document.createElement('canvas');\n   tile.width=nx;tile.height=ny;\n   const ctx=tile.getContext('2d'),frame=ctx.createImageData(nx,ny);\n   const style=node.style;\n   let last=0;\n   return ms=>{\n    const k=phase(ms);\n    if(k<=last)return;\n    last=k;\n    if(k===steps){node.hidden=true;return}\n    const clock=lift+step*k,lo=clock-feather/2,hi=clock+feather/2;\n    for(let i=0;i<grid.length;i++){\n     const at=grid[i];\n     frame.data[4*i+3]=at>=hi?255:at<=lo?0:Math.round(255*alpha(at,k));\n    }\n    ctx.putImageData(frame,0,0);\n    style.webkitMaskImage=style.maskImage='url(\"'+tile.toDataURL('image/png')+'\")';\n    style.webkitMaskSize=style.maskSize='100% 100%';\n   };\n  }\n"
   ],
   [
-   9196,
-   9209,
-   "  if(s.family&&ms>=s.clock.sweep&&!node.hidden)node.hidden=true;\n"
+   8602,
+   8602,
+   "   if(!texture)return coldMask(node);\n"
   ],
   [
-   9276,
-   9281,
-   "    if(plan.nativeFace){\n     // The native face owns the lift and alpha mask in all four layouts.\n     if(!mask.hidden&&ms>=s.clock.travel)mask.hidden=true;\n    }else if(!handedOff||!renderJob||renderJob.failed||performance.now()-renderJob.last>175)paint(ms);\n"
-  ],
-  [
-   14417,
-   14417,
-   "    search:data.tab==='deck'&&searching?query:null,filter,\n"
-  ],
-  [
-   14433,
-   14434,
-   "  if(data.tab==='deck'){\n   archived=!!transfer.archived;\n   if(typeof transfer.search==='string'){searching=true;query=transfer.search}\n   const key=transfer.filter;\n   if(typeof key==='string'&&(key==='active'||key==='paused'||Object.hasOwn(categories,key)))filter=key;\n  }\n"
+   8716,
+   8717,
+   ""
   ]
  ]
 }

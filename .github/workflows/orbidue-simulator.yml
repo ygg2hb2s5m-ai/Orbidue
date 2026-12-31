@@ -6,15 +6,10 @@ permissions:
   contents: read
 jobs:
   simulator:
-    strategy:
-      fail-fast: false
-      matrix:
-        # A targeted recovery uses one warm simulator for both Files tests.
-        lane: ${{ fromJSON(contains(github.event.head_commit.message, '[wide-files]') && '["wide-files"]' || '["regular","table","portrait"]') }}
-    name: Orbidue 1.0.0 · ${{ matrix.lane }} · ARM64
+    name: Orbidue 1.0.0 · all four layouts · ARM64
     # Test a second supported WebKit runtime if the iOS 26 runner pool stalls.
     runs-on: ${{ contains(github.event.head_commit.message, '[ios18]') && 'macos-15' || 'macos-26' }}
-    timeout-minutes: 31
+    timeout-minutes: 38
     defaults:
       run:
         shell: bash
@@ -97,14 +92,14 @@ jobs:
           xcrun simctl install "$SIM_ID" "$RUNNER_TEMP/OrbidueBuild/Build/Products/Debug-iphonesimulator/Orbidue.app"
       - name: Measure the requested layouts
         if: always() && steps.install.outcome == 'success' && !cancelled()
-        timeout-minutes: 9
+        timeout-minutes: 13
         env:
-          POSES: ${{ matrix.lane == 'wide-files' && 'table' || matrix.lane == 'portrait' && 'standard,compact' || matrix.lane }}
+          POSES: table,standard,compact,regular
         run: python3 -u measure.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: timing-${{ matrix.lane }}
+          name: timing-iphone
           path: SimulatorReview/captures/
           retention-days: 14
       - name: Let the local Files provider start before UI automation
@@ -117,9 +112,9 @@ jobs:
           fi
       - name: Exercise native sharing, Files and restore
         if: always() && steps.install.outcome == 'success' && !cancelled()
-        timeout-minutes: 11
+        timeout-minutes: 13
         env:
-          TESTS: ${{ matrix.lane == 'wide-files' && 'test04DuoCSV test06TableJSON' || matrix.lane == 'regular' && 'test04DuoCSV' || matrix.lane == 'table' && 'test06TableJSON' || 'test01StandardJSON test05OuterCSV' }}
+          TESTS: test01StandardJSON test04DuoCSV test05OuterCSV test06TableJSON
         run: |
           tests=()
           for t in $TESTS; do tests+=("-only-testing:OrbidueUITests/Transfers/$t"); done
@@ -136,6 +131,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: results-${{ matrix.lane }}
+          name: results-iphone
           path: SimulatorReview/captures/
           retention-days: 14
