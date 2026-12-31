@@ -142,11 +142,6 @@ kernel void guide63(device const Seed63* seeds [[buffer(0)]],
              a.xyuv.x,a.xyuv.y,0.0f,1.0f,1.0f,uint(a.paint.y),uint(p[6].w)};
     Grain earlier=g;
     const float3 screen=position63(a,g,s,ms,p);
-    const float4 face=face63(ms,p);
-    const float2 origin=face.xy+face.zw*a.xyuv.xy;
-    const float dt=min(age,comet && ms>release?52.0f:16.667f);
-    const float2 before=position63(a,earlier,s,ms-dt,p).xy;
-    const float2 velocity=clamp((screen.xy-before)*(16.667f/max(1.0f,dt))*ease45(age/76.0f),-10.0f,10.0f);
     const float tail=saturate((ms-release)/(end-release));
     const bool linger=g.flare || g.z<-.16f*s.fov || comet || gravity;
     float exposure=(1.0f-ease45(linger?pow(tail,1.35f):tail))*saturate(g.power*
@@ -158,6 +153,15 @@ kernel void guide63(device const Seed63* seeds [[buffer(0)]],
         const float rail=standard?0.0f:ease45((screen.x-2.0f*s.W+115.0f)/54.0f);
         exposure*=1.0f-.82f*ease45((ms-release)/180.0f)*max(bottom,rail);
     }
+    // Use the vertex visibility test before evaluating the second trajectory.
+    // In particular, eclipse dust and each bead of the rim go dark at
+    // different times, well before the last near-field glints disappear.
+    if(exposure<=.002f) { rays[i]=ray; return; }
+    const float4 face=face63(ms,p);
+    const float2 origin=face.xy+face.zw*a.xyuv.xy;
+    const float dt=min(age,comet && ms>release?52.0f:16.667f);
+    const float2 before=position63(a,earlier,s,ms-dt,p).xy;
+    const float2 velocity=clamp((screen.xy-before)*(16.667f/max(1.0f,dt))*ease45(age/76.0f),-10.0f,10.0f);
     const float time=ms*.002f;
     const float2 n=a.xyuv.xy*.033f+screen.xy*.006f;
     const float2 curl=float2(cos(n.y*1.68f+time+.86f*sin(n.x+time)),-sin(n.x*1.27f-time));
@@ -207,8 +211,8 @@ vertex Light63 spark63(device const Ray63* rays [[buffer(1)]],
     const uint lanes=uint(p[4].y);
     const uint i=vertexID / lanes;
     if(i>=uint(p[7].w)) return out;
+    if(rays[i].path.w<=.002f) return out;
     const Ray63 ray=rays[i];
-    if(ray.path.w<=.002f) return out;
 
     const uint lane=vertexID-i*lanes;
     const uint random=hash63(uint(ray.grain.x)*113u+lane+uint(p[6].y));
@@ -276,10 +280,15 @@ vertex Light63 spark63(device const Ray63* rays [[buffer(1)]],
 fragment float4 light63(Light63 in [[stage_in]],float2 uv [[point_coord]]) {
     const float2 q=uv-.5f;
     const float4 brush=in.footprint;
-    const float2 axis=in.direction;
-    const float2 d=abs(float2(dot(q,axis),dot(q,float2(-axis.y,axis.x))*brush.w));
+    // A round point already uses the unit axes. Only a stretched tail
+    // or a faceted brush needs the rotation and the diamond distance.
+    float2 d=q;
+    if(brush.w!=1.0f || brush.z!=0.0f) {
+        const float2 axis=in.direction;
+        d=abs(float2(dot(q,axis),dot(q,float2(-axis.y,axis.x))*brush.w));
+    }
     const float radial=length(d);
-    const float distance=mix(radial,d.x+d.y,brush.z*.72f);
+    const float distance=brush.z==0.0f?radial:mix(radial,d.x+d.y,brush.z*.72f);
     float coverage=1.0f-smoothstep(max(0.0f,brush.x-.19f),brush.x+.19f,distance);
     if(brush.y>0.0f) {
         const float halo=exp(-18.0f*radial*radial)*min(1.0f,brush.x*4.0f);
@@ -288,3 +297,45 @@ fragment float4 light63(Light63 in [[stage_in]],float2 uv [[point_coord]]) {
     const float alpha=coverage*in.colour.a;
     return float4(in.colour.rgb*alpha,alpha);
 }
+
+#ifdef __METAL_VERSION__
+// The card is the first primitive in the particle render pass. Use the same
+// point-space projection and time sample as guide63, including the table crop.
+// Bake a one-pixel replicated border around each tile so bilinear samples
+// on a corner never pick up the next erasure phase.
+struct Plate68 {
+    float4 position [[position]];
+    float2 uv;
+    float2 erosion;
+    float2 halfExtent;
+    float radius;
+    float opacity;
+};
+vertex Plate68 plate68(uint vertexID [[vertex_id]], constant float4* p [[buffer(2)]],
+                       constant float& radius [[buffer(3)]]) {
+    Plate68 v;
+    const float ms = p[7].x;
+    const float4 face = face63(ms,p);
+    const float2 uv = float2(float(vertexID & 1u),float(vertexID >> 1u));
+    const float2 point = face.xy + (uv-.5f)*p[0].zw*face.zw;
+    v.position = float4(point/p[0].xy*float2(1.0f,-1.0f)+float2(-1.0f,1.0f),0.0f,1.0f);
+    v.uv = uv;
+    const uint tile = min(63u, uint(64.0f*saturate((ms-p[2].x)/(p[2].z-p[2].x))));
+    const float2 origin = float2(float(tile&7u),float(tile>>3u))*float2(226,136);
+    v.erosion = (origin+1.0f+uv*float2(224,134))/float2(1808,1088);
+    v.halfExtent = p[0].zw*.5f;
+    v.radius = min(radius,min(v.halfExtent.x,v.halfExtent.y));
+    v.opacity = saturate((p[2].z-ms)/8.0f);
+    return v;
+}
+fragment half4 plateLight68(Plate68 in [[stage_in]], texture2d<half> artwork [[texture(0)]],
+                             texture2d<half> erosion [[texture(1)]]) {
+    constexpr sampler linearEdge(coord::normalized,address::clamp_to_edge,filter::linear);
+    const float2 d = abs((in.uv*2.0f-1.0f)*in.halfExtent)-in.halfExtent+in.radius;
+    const float edge = length(max(d,float2(0.0f)))-in.radius;
+    const float aa = max(fwidth(edge),.001f);
+    const float coverage = saturate(.5f-edge/aa)*in.opacity;
+    const half alpha = erosion.sample(linearEdge,in.erosion).r;
+    return artwork.sample(linearEdge,in.uv)*(alpha*half(coverage));
+}
+#endif

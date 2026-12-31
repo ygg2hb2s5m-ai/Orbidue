@@ -57,7 +57,12 @@ html[data-app=Duo] .duo-canvas { touch-action:manipulation }
  -webkit-backdrop-filter:none;
  backdrop-filter:none;
 }
-#dc-phone:not([data-pose=table])[data-dissolving] #dc-content {opacity:0;pointer-events:none}
+/* Keep the ledger's compositing tree resident across the lift. An
+   independent matte hides the old page until the stage veil takes over. */
+#dc-phone:not([data-pose=table])[data-dissolving] #dc-content {pointer-events:none}
+#dc-phone:not([data-pose=table])[data-dissolving] #dc-layers[data-delete]::before {
+ content:"";position:absolute;inset:0;background:var(--dc-canvas);pointer-events:none;
+}
 #dc-phone[data-dissolving] #dc-layers .del67-mask {
  -webkit-backdrop-filter:none!important;backdrop-filter:none!important;background:rgba(4,6,14,.86);
 }
@@ -166,7 +171,7 @@ html[data-app=Duo] .duo-canvas { touch-action:manipulation }
 
 /* The outgoing optical stage now occludes the already-painted, inert deck.
    Reserve the full toast inset before revealing the new scroll position. */
-#dc-phone[data-prepaint][data-dissolving]:not([data-pose=table]) #dc-content{opacity:1}
+#dc-phone[data-prepaint][data-dissolving]:not([data-pose=table]) #dc-layers[data-delete]::before{visibility:hidden}
 #duefold-orbit #dc-phone[data-pose=standard][data-prepaint] #dc-content>#dc-view{
  padding-bottom:76px;scroll-padding-bottom:76px
 }

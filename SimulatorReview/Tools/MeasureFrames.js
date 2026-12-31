@@ -122,6 +122,30 @@
     expect(items().length===2,'Draft mutated the ledger');
     checks.push('trial-once-monthly');
   }
+  // rAF supplies a timeline timestamp, which can precede callback delivery
+  // under load. Keep both series and use only callback entry times on the
+  // performance.now() clock when bracketing the actual Undo observation.
+  // All calculations run after the sampler has stopped.
+  function measureDelivery(out,stamps,started,arrivals,handoffAt,split,next){
+    out.timestampMs=stamps.map(t=>round(t-started));
+    out.callbackTimesMs=arrivals.map(round);
+    out.firstCallbackMs=out.callbackTimesMs[0];
+    const elapsed=arrivals.at(-1);
+    // Comparable with older reports via frames/endMs and max(firstMs,maxMs).
+    // The final callback is the one that observes removal of the stage.
+    out.windowFps=round(1000*out.frames/elapsed);
+    out.firstInclusiveRafMaxMs=Math.max(out.firstRafMs,out.maxMs);
+    // A stale first rAF timestamp can fall before confirmation. Its callback
+    // still ran and belongs in delivery diagnostics, but not in legacy fps.
+    out.callbackWindowFps=round(1000*arrivals.length/elapsed);
+    out.maxWithFirstMs=round(Math.max(...arrivals.map((t,i)=>t-(i?arrivals[i-1]:0))));
+    // Capture event order as well as time for ties on a quantized clock.
+    out.beforeHandoffMs=split>0?round(handoffAt-arrivals[split-1]):null;
+    out.afterHandoffMs=split>=0&&split<arrivals.length?round(arrivals[split]-handoffAt):null;
+    out.crossHandoffMs=split>0&&split<arrivals.length?round(arrivals[split]-arrivals[split-1]):null;
+    out.nextDelayMs=next>=0?round(arrivals[next]-handoffAt):null;
+    out.nextGapMs=next>=0&&next+1<arrivals.length?round(arrivals[next+1]-arrivals[next]):null;
+  }
   async function run(repeated=false){
     await after(()=>window.orbidueHost?.readiness()?.pose===pose,'layout '+pose);
     await wait(1450);
@@ -149,7 +173,8 @@
     confirm.dispatchEvent(new PointerEvent('pointerdown',{button:0,isPrimary:true,bubbles:true,pointerType:'touch'}));
     await wait(60);
     const phone=q('#dc-phone');
-    const stamps=[];
+    const stamps=[],arrivals=[];
+    let handoffAt=0,split=-1,next=-1;
     const nextSelector=pose==='regular'?'#dc-view .dc-ticket':pose==='table'?'#duo-side .dc-ticket':'#dc-view .dc-ticket';
     let t0=0,stage,surface;
     const observe=()=>{
@@ -171,7 +196,9 @@
       if(out.handoffMs==null){
         const button=action('undo');
         if(button&&!button.disabled&&!button.closest('[hidden],[inert]')&&!q('#dc-content').inert){
-          out.handoffMs=round(performance.now()-t0);
+          handoffAt=performance.now()-t0;
+          split=arrivals.length;
+          out.handoffMs=round(handoffAt);
         }
       }
     };
@@ -188,8 +215,10 @@
         if(now>5500||document.hidden)return reject(Error('Stalled or backgrounded'));
         if(!stage&&now>600)return reject(Error('No active deletion stage'));
         if(stage){
+          arrivals.push(now);
           if(timestamp>=started)stamps.push(timestamp);
           if(out.nextMs==null&&out.handoffMs!=null&&q(nextSelector)?.textContent.includes('Bravo')){
+            next=arrivals.length-1;
             out.nextMs=round(now);
           }
           if(surface&&!surface.parentNode&&stage.isConnected&&!out.fallbackMs){
@@ -216,6 +245,7 @@
     out.fps=round(1000*gaps.length/(stamps.at(-1)-stamps[0]));
     out.p95Ms=round(sorted[Math.ceil(sorted.length*.95)-1]);
     out.maxMs=round(sorted.at(-1));
+    measureDelivery(out,stamps,started,arrivals,handoffAt,split,next);
     // Estimate missed opportunities against a fixed 60 Hz target, not GPU presentation.
     out.dropped60=gaps.reduce((n,g)=>n+Math.max(0,Math.round(g*60/1000)-1),0);
     out.slowFrames=gaps.filter(g=>g>25).length;

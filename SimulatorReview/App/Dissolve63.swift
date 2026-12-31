@@ -9,6 +9,7 @@ private final class ParticlePipeline {
     let queue: MTLCommandQueue
     let motion: MTLComputePipelineState
     let light: MTLRenderPipelineState
+    let plate: MTLRenderPipelineState?
 
     init?(_ device: MTLDevice) {
         guard let queue = device.makeCommandQueue(), let library = device.makeDefaultLibrary(),
@@ -29,6 +30,10 @@ private final class ParticlePipeline {
         do {
             motion = try device.makeComputePipelineState(function: kernel)
             light = try device.makeRenderPipelineState(descriptor: descriptor)
+            descriptor.inputPrimitiveTopology = .triangle
+            descriptor.vertexFunction = library.makeFunction(name: "plate68")
+            descriptor.fragmentFunction = library.makeFunction(name: "plateLight68")
+            plate = try? device.makeRenderPipelineState(descriptor: descriptor)
         } catch {
             print("Orbidue particles: \(error)")
             return nil
@@ -65,12 +70,46 @@ private struct ParticleBuffers63 {
     }
 }
 
+// Upload immutable, premultiplied pixels only while the confirmation
+// sheet is visible. Rendering owns no UIKit references or WebKit callbacks.
+private struct Face68 {
+    let pipeline: MTLRenderPipelineState
+    let image: MTLTexture
+    let mask: MTLTexture
+    let radius: Float
+
+    static func texture(_ device: MTLDevice, _ width: Int, _ height: Int,
+                        _ format: MTLPixelFormat) -> MTLTexture? {
+        let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format,
+                        width: width, height: height, mipmapped: false)
+        desc.storageMode = .shared
+        desc.usage = .shaderRead
+        return device.makeTexture(descriptor: desc)
+    }
+
+    static func photograph(_ source: CGImage, _ device: MTLDevice) -> MTLTexture? {
+        let w = source.width, h = source.height
+        let flags = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
+        guard w > 0, h > 0, w <= 4096, h <= 4096,
+              let colour = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8,
+                  bytesPerRow: w*4, space: colour, bitmapInfo: flags),
+              let pixels = context.data, let result = texture(device,w,h,.bgra8Unorm) else { return nil }
+        context.setBlendMode(.copy)
+        context.draw(source, in: CGRect(x:0,y:0,width:CGFloat(w),height:CGFloat(h)))
+        result.replace(region: MTLRegionMake2D(0,0,w,h), mipmapLevel:0,
+                       withBytes:pixels, bytesPerRow:context.bytesPerRow)
+        return result
+    }
+}
+
 private final class MetalPass: DissolvePass {
     let generation = UUID()
     var layer: CALayer { surface }
     let surface = CAMetalLayer()
     let pipeline: ParticlePipeline
     private let inflight = DispatchSemaphore(value: 3)
+    var plate: Face68? // Installed once before the particle thread starts.
     private let seeds: MTLBuffer
     private let guides: [MTLBuffer]
     private var slot = 0
@@ -129,6 +168,17 @@ private final class MetalPass: DissolvePass {
             desc.colorAttachments[0].clearColor = MTLClearColorMake(0,0,0,0)
             desc.colorAttachments[0].storeAction = .store
             guard let render = cmd.makeRenderCommandEncoder(descriptor: desc) else { return }
+            // No second blend surface, CA mask offscreen pass or per-frame
+            // bridge round trip. Both primitives use this frame's clock.
+            if let plate, params[28] < params[10] {
+                render.setRenderPipelineState(plate.pipeline)
+                var radius = plate.radius
+                params.withUnsafeBytes { render.setVertexBytes($0.baseAddress!, length: $0.count, index: 2) }
+                render.setVertexBytes(&radius, length: MemoryLayout<Float>.stride, index: 3)
+                render.setFragmentTexture(plate.image, index: 0)
+                render.setFragmentTexture(plate.mask, index: 1)
+                render.drawPrimitives(type:.triangleStrip, vertexStart:0, vertexCount:4)
+            }
             render.setRenderPipelineState(pipeline.light)
             render.setVertexBuffer(guide, offset: 0, index: 1)
             params.withUnsafeBytes { render.setVertexBytes($0.baseAddress!, length: $0.count, index: 2) }
@@ -136,6 +186,8 @@ private final class MetalPass: DissolvePass {
             render.endEncoding()
             #if DEBUG && targetEnvironment(simulator)
             let reportID = generation
+            let encodedFace = plate != nil && params[28] < params[10]
+            let animationStart = epoch
             observe63(drawable) { stamp in
                 DispatchQueue.main.async {
                     guard Dissolve63.reportGeneration == reportID else { return }
@@ -151,6 +203,8 @@ private final class MetalPass: DissolvePass {
                 DispatchQueue.main.async {
                     guard Dissolve63.reportGeneration == reportID else { return }
                     if success {
+                        if encodedFace { Dissolve63.plateDraws += 1 }
+                        if Dissolve63.completed.isEmpty { Dissolve63.firstMetalMs = (stamp-animationStart)*1000 }
                         Dissolve63.completed.append(stamp)
                         Dissolve63.drawableMs.append((acquired - requested)*1000)
                         if gpuMs.isFinite && gpuMs > 0 { Dissolve63.gpuMs.append(gpuMs) }
@@ -218,6 +272,9 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
     private var active = "", warming = ""
     private var snapshot: CGImage?
     private var atlas: CGImage?
+    private var photoTexture: MTLTexture?
+    private var maskTexture: MTLTexture?
+    private var releaseGrid: Data?
     private var cachedStream: (data: Data, buffers: ParticleBuffers63?)?
     #if DEBUG && targetEnvironment(simulator)
     fileprivate static var reportGeneration: UUID?
@@ -226,7 +283,8 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
     static var drawableMs = [Double](), gpuMs = [Double]()
     static var deviceName = "unavailable", nativeFace = false
     static var cardPreparation = "not-started"
-    static var streamPrepared = false
+    static var streamPrepared = false, fusedCard = false
+    static var plateDraws = 0, firstMetalMs = 0.0
     static func metrics() -> [String: Any] {
         func stats(_ samples: [Double]) -> [String: Any] {
             let sorted = Array(Set(samples)).sorted()
@@ -234,7 +292,8 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
             return ["frames": sorted.count, "intervalsMs": gaps,
                     "fps": gaps.isEmpty ? 0 : 1000*Double(gaps.count)/gaps.reduce(0,+)]
         }
-        return ["device":deviceName, "streamPrepared":streamPrepared, "coreAnimationCard":nativeFace, "cardPreparation":cardPreparation, "errors": errors,
+        return ["device":deviceName, "streamPrepared":streamPrepared, "coreAnimationCard":nativeFace, "fusedCard":fusedCard,
+                "fusedFrames":plateDraws, "firstMetalMs":firstMetalMs, "cardPreparation":cardPreparation, "errors": errors,
                 "drawableWaitMs":drawableMs, "gpuExecutionMs":gpuMs,
                 "simulatorCommits":stats(software), "presented":stats(presented), "completed":stats(completed)]
     }
@@ -293,27 +352,43 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
             let config = WKSnapshotConfiguration()
             config.rect = bounds
             config.afterScreenUpdates = false
+            let prepared = pipeline?.plate == nil ? nil : pipeline
             web.takeSnapshot(with: config) { [weak self] image, _ in
-                guard let self, self.warming == token else { return }
-                self.snapshot = image?.cgImage
+                guard let self, self.warming == token, let photo = image?.cgImage else { return }
+                self.snapshot = photo
+                guard let prepared else { return }
+                DispatchQueue.global(qos:.userInitiated).async { [weak self] in
+                    let texture = Face68.photograph(photo,prepared.device)
+                    DispatchQueue.main.async { [weak self] in
+                        if self?.warming == token { self?.photoTexture = texture }
+                    }
+                }
             }
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
                 guard let bytes = Data(base64Encoded: encoded), bytes.count == 224*134*4 else { return }
-                var alpha = Data(count: 1808*1088*4)
-                alpha.withUnsafeMutableBytes { target in
-                    bytes.withUnsafeBytes { grid in
-                        bakeMask63(grid.bindMemory(to: Float.self).baseAddress!, Float(lift), Float(sweep),
-                                   target.bindMemory(to: UInt8.self).baseAddress!)
+                // Same 64 phases as the CA fallback. R8 cuts the atlas
+                // upload from 7.5 MiB to 1.88 MiB without changing alpha.
+                if let prepared, let mask = Face68.texture(prepared.device,1808,1088,.r8Unorm) {
+                    var tile = Data(count:1808*1088)
+                    tile.withUnsafeMutableBytes { target in
+                        bytes.withUnsafeBytes { grid in
+                            bakeAlpha68(grid.bindMemory(to:Float.self).baseAddress!, Float(lift), Float(sweep),
+                                        target.bindMemory(to:UInt8.self).baseAddress!)
+                        }
                     }
+                    tile.withUnsafeBytes { pixels in
+                        mask.replace(region:MTLRegionMake2D(0,0,1808,1088), mipmapLevel:0,
+                                     withBytes:pixels.baseAddress!,bytesPerRow:1808)
+                    }
+                    DispatchQueue.main.async { [weak self] in
+                        if self?.warming == token {
+                            self?.maskTexture = mask
+                            self?.releaseGrid = bytes
+                        }
+                    }
+                    return
                 }
-                guard let provider = CGDataProvider(data: alpha as CFData),
-                      let image = CGImage(width:1808, height:1088, bitsPerComponent:8, bitsPerPixel:32,
-                        bytesPerRow:1808*4, space:CGColorSpaceCreateDeviceRGB(),
-                        bitmapInfo:CGBitmapInfo(rawValue:CGImageAlphaInfo.premultipliedLast.rawValue),
-                        provider:provider, decode:nil, shouldInterpolate:true, intent:.defaultIntent) else { return }
-                DispatchQueue.main.async { [weak self] in
-                    if self?.warming == token { self?.atlas = image }
-                }
+                self?.buildCAAtlas(bytes, lift:lift, sweep:sweep, token:token)
             }
             replyHandler(true,nil)
             return
@@ -371,12 +446,20 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
         container.accessibilityElementsHidden = true
         parent.insertSubview(container, aboveSubview: web)
         host = container
+        let radius = body["radius"] as? Double ?? 18
+        if let metal = pass as? MetalPass, let plate = metal.pipeline.plate, warming == token,
+           let photo = photoTexture, let mask = maskTexture {
+            metal.plate = Face68(pipeline:plate,image:photo,mask:mask,radius:Float(radius))
+        }
         epoch = CACurrentMediaTime() - raw[28]/1000
         duration = raw[12]
         #if DEBUG && targetEnvironment(simulator)
         Self.streamPrepared = stream?.data.count == seeds.count
         Self.reportGeneration = pass.generation
         Self.nativeFace = false
+        Self.fusedCard = false
+        Self.plateDraws = 0
+        Self.firstMetalMs = 0
         Self.cardPreparation = warming == token ? "preparing" : "no-matching-preview"
         Self.software = []; Self.drawableMs = []; Self.gpuMs = []
         Self.presented = []; Self.completed = []; Self.errors = 0
@@ -411,10 +494,18 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
             display = link
             pass.submit(raw[28])
         }
+        if (pass as? MetalPass)?.plate != nil {
+            clearWarm()
+            #if DEBUG && targetEnvironment(simulator)
+            Self.fusedCard = true
+            Self.cardPreparation = "single-pass"
+            #endif
+            replyHandler("metal-fused",nil)
+            return
+        }
         // Metal and the WebKit lift are already moving. If preparing the
         // texture raced the tap, let CA join the same clock during the
         // lift. Never make the first particle, commit or undo wait for it.
-        let radius = body["radius"] as? Double ?? 18
         // Index 8 is the erosion START (zero for full-screen poses).
         // Index 9 is the travel duration used by the CA transform below.
         let travelEnds = epoch + raw[9] / 1000
@@ -437,6 +528,14 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
                 #endif
                 replyHandler(engine + "-ca", nil)
             } else if remaining > 0 {
+                // The user confirmed before the immutable pair was ready.
+                // Finish on CA rather than mutating in-flight Metal bindings.
+                if let grid = self.releaseGrid {
+                    self.releaseGrid = nil
+                    DispatchQueue.global(qos:.userInitiated).async { [weak self] in
+                        self?.buildCAAtlas(grid, lift:raw[8], sweep:raw[10], token:token)
+                    }
+                }
                 DispatchQueue.main.asyncAfter(deadline: .now() + min(remaining, 1.0 / 60.0)) {
                     attachIfReady()
                 }
@@ -449,6 +548,24 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
             }
         }
         attachIfReady()
+    }
+
+    private func buildCAAtlas(_ bytes:Data, lift:Double, sweep:Double, token:String) {
+        var alpha = Data(count: 1808*1088*4)
+        alpha.withUnsafeMutableBytes { target in
+            bytes.withUnsafeBytes { grid in
+                bakeMask63(grid.bindMemory(to: Float.self).baseAddress!, Float(lift), Float(sweep),
+                           target.bindMemory(to: UInt8.self).baseAddress!)
+            }
+        }
+        guard let provider = CGDataProvider(data: alpha as CFData),
+              let image = CGImage(width:1808, height:1088, bitsPerComponent:8, bitsPerPixel:32,
+                bytesPerRow:1808*4, space:CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo:CGBitmapInfo(rawValue:CGImageAlphaInfo.premultipliedLast.rawValue),
+                provider:provider, decode:nil, shouldInterpolate:true, intent:.defaultIntent) else { return }
+        DispatchQueue.main.async { [weak self] in
+            if self?.warming == token { self?.atlas = image }
+        }
     }
 
     // The exact confirmation face lifts on the render server. The same
@@ -523,6 +640,9 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
 
     private func clearWarm() {
         cachedStream = nil
+        photoTexture = nil
+        maskTexture = nil
+        releaseGrid = nil
         snapshot = nil
         atlas = nil
         warming = ""

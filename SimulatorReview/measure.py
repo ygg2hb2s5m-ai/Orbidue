@@ -98,13 +98,26 @@ with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as summary:
     for row in reports:
         again=row.get('repeat', {})
         print('|',row['pose'],'|',row['cover'],'|',row['fps'],'|',again.get('fps'),'|',row['maxMs'],'|',again.get('maxMs'),'|',row['nextMs'],'|',again.get('nextMs'),'|',file=summary)
-    # A successful particle pass alone can conceal an always-disabled
-    # card layer. Require one successful handoff per layout on this host.
+    # A command completion must include the card as well as the particles.
+    # A busy snapshot may still select the CA fallback on individual taps.
+    print("\n### Card composition and first-frame-inclusive timing\n", file=summary)
+    print("| Layout | Cover | Cycle | Face | Fused draws | First Metal ms | First WK callback ms | WK / full window | Next delay ms | Post-next gap ms |", file=summary)
+    print("|---|---|---|---|---:|---:|---:|---:|---:|---:|", file=summary)
+    for root in reports:
+        for row in (root, root.get('repeat',{})):
+            m = row.get("metal",{})
+            fields = [row.get("pose"), row.get("cover"), row.get("phase"), m.get("cardPreparation"),
+                      m.get("fusedFrames"), round(m.get("firstMetalMs",0),1), row.get("firstCallbackMs"),
+                      row.get("windowFps"), row.get("nextDelayMs"), row.get("nextGapMs")]
+            print("| " + " | ".join(map(str,fields)) + " |",file=summary)
+            if m.get('fusedCard') and not m.get('fusedFrames'):
+                errors.append((row.get('pose'),row.get('cover'),"Card pass did not complete"))
+
     for layout in poses:
         group = [r for r in reports if r["pose"] == layout]
         reasons = [r["metal"].get("cardPreparation", "unavailable") for r in group]
         print("-", layout, "card preparation:", ", ".join(reasons), file=summary)
-        if not any(r["metal"].get("coreAnimationCard") for r in group):
-            errors.append((layout, "Core Animation never attached", reasons))
+        if not any(r["metal"].get("coreAnimationCard") or r["metal"].get("fusedFrames") for r in group):
+            errors.append((layout, "Native card never attached", reasons))
 if errors:
     raise SystemExit(str(errors))

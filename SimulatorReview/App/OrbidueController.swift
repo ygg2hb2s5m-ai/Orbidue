@@ -51,9 +51,11 @@ final class OrbidueController: UIViewController, WKNavigationDelegate, WKUIDeleg
         web.navigationDelegate = self
         web.uiDelegate = self
         web.allowsLinkPreview = false
-        web.isOpaque = false
-        web.backgroundColor = .clear
-        web.scrollView.backgroundColor = .clear
+        // WebKit always fills the viewport. Keep a single opaque base below
+        // the transparent Metal surface, including the safe-area margins.
+        web.isOpaque = true
+        web.backgroundColor = view.backgroundColor
+        web.scrollView.backgroundColor = view.backgroundColor
         web.scrollView.contentInsetAdjustmentBehavior = .never
         web.scrollView.bounces = false
         web.scrollView.showsVerticalScrollIndicator = false
@@ -108,6 +110,8 @@ final class OrbidueController: UIViewController, WKNavigationDelegate, WKUIDeleg
     func updateAppearance(light: Bool, duo: Bool) {
         self.light = light
         view.backgroundColor = light ? daylight : (duo ? UIColor(red: 6/255, green: 7/255, blue: 17/255, alpha: 1) : backdrop)
+        web.backgroundColor = view.backgroundColor
+        web.scrollView.backgroundColor = view.backgroundColor
         setNeedsStatusBarAppearanceUpdate()
     }
 
