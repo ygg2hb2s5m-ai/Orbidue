@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   simulator:
-    name: Metal + CA · v63 · four layouts · ARM64
+    name: Orbidue 1.0.0 · four layouts · ARM64
     runs-on: macos-26
     timeout-minutes: 22
     defaults:
@@ -82,6 +82,23 @@ jobs:
           xcrun simctl install "$SIM_ID" "$RUNNER_TEMP/OrbidueBuild/Build/Products/Debug-iphonesimulator/Orbidue.app"
       - name: Time real deletion and undo on both covers in each layout
         run: python3 -u measure.py
+      - name: Exercise native sharing, Files and restore in all four layouts
+        timeout-minutes: 11
+        run: |
+          xcrun simctl terminate "$SIM_ID" app.orbidue.interactive || true
+          xcodebuild test -project Orbidue.xcodeproj -scheme Orbidue \
+            -configuration Debug -destination "platform=iOS Simulator,id=$SIM_ID" \
+            -derivedDataPath "$RUNNER_TEMP/OrbidueBuild" -parallel-testing-enabled NO \
+            -only-testing:OrbidueUITests/Transfers/test01StandardJSON \
+            -only-testing:OrbidueUITests/Transfers/test04DuoCSV \
+            -only-testing:OrbidueUITests/Transfers/test05OuterCSV \
+            -only-testing:OrbidueUITests/Transfers/test06TableJSON \
+            -resultBundlePath "$RUNNER_TEMP/Transfer.xcresult" >captures/touch.log 2>&1 || {
+              grep -E 'TRANSFER58|Test Case |error:|failed' captures/touch.log | cut -c1-350 | tail -48 || true
+              xcrun xcresulttool export attachments --path "$RUNNER_TEMP/Transfer.xcresult" --output-path captures/diagnostics || true
+              exit 1
+            }
+          grep -E 'TRANSFER58|Test Case |Executed [0-9]+ test' captures/touch.log | cut -c1-240 | tail -42
       - uses: actions/upload-artifact@v4
         if: always()
         with:

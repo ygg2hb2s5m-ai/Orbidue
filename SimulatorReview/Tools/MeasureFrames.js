@@ -38,6 +38,90 @@
     localStorage.setItem(key,JSON.stringify({v:1,books,deck:'all',full}));
     localStorage.setItem('orbidue.simulator.preferences.v2',JSON.stringify({appLanguage:'en'}));
   }
+  // Exercise actual WKWebView event handlers after the timed region. The probe's
+  // in-memory website data store is discarded after this simulator launch.
+  async function checkNavigation(){
+    const checks=out.checks=[];
+    const click=selector=>{
+      const el=q(selector);
+      expect(el&&!el.disabled,'Missing control: '+selector);
+      el.click();
+    };
+    const nav=async name=>{
+      const selector='#dc-tabs button[data-tab="'+name+'"]';
+      const target=q(selector);
+      expect(target&&target.offsetWidth>=44&&target.offsetHeight>=44,'Small tab: '+name);
+      click(selector);
+      await after(()=>{
+        const lens=q('#dc-tabs .orb-lens');
+        if(!lens||lens.dataset.icon!==name||target.getAttribute('aria-current')!=='page')return false;
+        const a=lens.getBoundingClientRect(),b=target.getBoundingClientRect();
+        return Math.abs(a.x+a.width/2-b.x-b.width/2)<2 && Math.abs(a.y+a.height/2-b.y-b.height/2)<2;
+      },'lens alignment: '+name);
+      checks.push('lens-'+name);
+    };
+    await nav('home');
+    expect(q('[data-book-trigger=home]'),'Missing overview scope');
+    await nav('deck');
+    click('[data-book-trigger=deck]');
+    click('#bk37-picker [data-book-pick=probe]');
+    click('[data-do=gotoHome]');
+    expect(q('[data-book-trigger=home]')?.textContent.includes('Frames'),'Wrong ledger in overview');
+    checks.push('ledger-overview');
+    await nav('month');
+    const date=q('.cl50 [data-do^="date:"]:not(.dc-picked)');
+    expect(date,'Calendar not rendered');
+    date.click();
+    expect(action(date.dataset.do)?.getAttribute('aria-pressed')==='true','Calendar selection');
+    click('[data-do="cal-mode:timeline"]');
+    expect(action('cal-mode:timeline')?.getAttribute('aria-pressed')==='true','Timeline selection');
+    checks.push('calendar-timeline');
+    await nav('stats');
+    for(const name of ['annual','year','future']){
+      const standard=pose==='standard';
+      if(standard||(pose==='compact'&&name==='annual'))click('#dc-view [data-do="'+name+'"]');
+      else click('[data-ds-panel="'+name+'"]');
+      if(standard){
+        const css={year:'.yr-dial',annual:'.ar-sheet',future:'.future-sheet'};
+        await after(()=>q('#dc-layers '+css[name]),'iPhone analytics: '+name);
+      }else{
+        const css={year:'.yr-dial',annual:'.ds-annual',future:'[data-ds-year]'};
+        expect(q('[data-ds-panel="'+name+'"][aria-pressed=true]')&&q(css[name]),'Duo analytics: '+name);
+      }
+      if(name==='year'){
+        const months=document.querySelectorAll('.yr-dial button.yr-month');
+        expect(months.length===12,'Expected 12 months');
+        months[3].click();
+        expect(document.querySelectorAll('.yr-dial button.yr-month')[3]?.getAttribute('aria-pressed')==='true','Year dial interaction');
+      }
+      if(standard)click('#dc-layers [data-do=close]');
+      checks.push('analytics-'+name);
+    }
+    await nav('prefs');
+    click('[data-do="dp-group:ledger"]');
+    expect(action('export50'),'Missing ledger settings');
+    checks.push('settings-export');
+    await nav('deck');
+    click('[data-do=add]');
+    const form=q('form[data-form^="editor:"]');
+    expect(form,'Missing new entry form');
+    const choose=(field,value)=>{
+      form.elements[field].closest('.p56-row').querySelector('.p56-trigger').click();
+      click('#p56-active [data-p56-option="'+value+'"]');
+    };
+    const original=form.elements.date.value;
+    choose('trialDuration','14');
+    const trial=form.elements.trial.value;
+    expect(trial>original&&form.elements.date.value===trial,'Charge did not follow trial');
+    choose('period','once');
+    expect(form.elements.date.value===original&&!new FormData(form).has('trial'),'One-off retained trial');
+    choose('period','m');
+    expect(form.elements.trial.value===trial&&form.elements.date.value===trial,'Trial was lost');
+    click('form [data-do=close]');
+    click('[data-draft71=discard]');
+    expect(items().length===2,'Draft mutated the ledger');
+    checks.push('trial-once-monthly');
+  }
   async function run(){
     await after(()=>window.orbidueHost?.readiness()?.pose===pose,'layout '+pose);
     await wait(1450);
@@ -70,6 +154,10 @@
     let t0=0,stage,surface;
     const observe=()=>{
       if(!stage)stage=q('.del67-stage');
+      if(stage&&!out.bounds){
+        out.bounds={width:stage.offsetWidth,height:stage.offsetHeight,screen:stage.dataset.screen||'full',
+          viewport:[phone.clientWidth,phone.clientHeight]};
+      }
       if(stage&&!out.engine){
         const canvas=stage.querySelector('canvas[data-tide-dust]');
         if(canvas){
@@ -148,6 +236,12 @@
       expect(draws.length>=6||out.fallbackMs,'Insufficient particle samples');
     }
     expect(out.engine,'Missing particle renderer');
+    const bounds=out.bounds;
+    const h=bounds.height/bounds.viewport[1];
+    expect(Math.abs(bounds.width-bounds.viewport[0])<=2,'Wrong deletion width');
+    expect(pose==='table'?bounds.screen==='upper'&&h>.44&&h<.5:
+      bounds.screen==='full'&&Math.abs(h-1)<.01,'Wrong deletion height');
+    expect(!q('.del67-stage')&&!phone.hasAttribute('data-dissolving'),'Deletion stage leaked');
     expect(out.handoffMs>0&&out.nextMs>0,'Missing next card or interactive undo');
     expect(out.endMs>=1450&&out.endMs<4000,'Unexpected animation duration');
     expect(items().length===1&&items()[0].name==='Bravo','Deletion failed');
@@ -161,6 +255,7 @@
     out.nativeMode=surface?.dataset?.engine;
     if(out.engine==='pending')out.engine=out.nativeMode;
     await wait(160);
+    if(cover==='hole')await checkNavigation();
     finish();
   }
   setTimeout(()=>finish('Timeout waiting for Simulator'),30000);

@@ -1,1 +1,29 @@
-{"Orbidue.js": [[8494, 8495, "  return {birth,alpha,phase,mount,bake,thin,grid};\n"], [8512, 8514, ""], [8515, 8516, "     const {clock,front}=slot.s;\n"], [8518, 8520, "     // Transfer a small release map. Snapshot and atlas expansion run\n     // concurrently with preparation of the carrier stream.\n     native63.postMessage({op:'warm',token:slot.token,grid:bytes63(front.grid),\n      lift:clock.lift,sweep:clock.sweep,card:bounds63(card)}).catch(()=>{});\n     slot.upload=encode63(slot.s);\n    }else{\n     const img=slot.img=new Image();\n     img.src=slot.s.front.bake();img.decode?.().catch(()=>{});\n     place(slot,12);draw(slot.ctx,slot.s,12)\n    }\n"], [8582, 8584, "  let apply;\n  function reveal(ms){\n   if(!apply)apply=s.front.mount(face);\n   apply(ms);\n  }\n  if(!native)reveal(0);\n"], [8999, 9000, " return bytes63(stream);\n}\nfunction bytes63(stream){\n const bytes=new Uint8Array(stream.buffer,stream.byteOffset,stream.byteLength);\n"], [9017, 9018, "  plan.native=false;canvas.style.display='';canvas.dataset.engine='raster';\n"], [9023, 9023, " canvas.style.display='none';\n"], [9089, 9090, "   if(!plan.nativeFace&&canvas.dataset.engine!=='pending')reveal(ms);\n"], [9147, 9148, "    if(plan.nativeFace&&!s.family){\n    // Both the lift and alpha mask are native. The web layer needs\n    // nothing until handoff, even on a 120 Hz display.\n    if(!mask.hidden&&ms>=s.clock.travel)mask.hidden=true;\n   }else if(!handedOff||!renderJob||renderJob.failed||performance.now()-renderJob.last>175||s.family&&!plan.echoEnded)paint(ms);\n"], [9309, 9309, " // Protect the first frames of the compositor-driven restore. Only\n // defer procedural cover generation, never the restored data or controls.\n Orbital55.deferScene(180);\n"], [9381, 9382, "  if(native63)img?.decode?.().catch(()=>{});\n  else Promise.all([img?.decode?.(),window.Deep55?.prepare(next.paint)]).then(()=>{\n"]], "Stellar55.js": [[1134, 1134, "let holdUntil63=0;\nfunction deferScene(duration){\n holdUntil63=nowMs()+duration;\n}\n"], [1138, 1138, " if(now<holdUntil63&&!eye.rect){mode='handoff';schedule(Math.min(40,holdUntil63-now));return}\n"], [1146, 1147, " // Avoid running two GPU scenes during the critical overlap. Preserve\n // the immediate card artwork and its compositor-driven entrance.\n if(device?.querySelector('.del67-stage[data-afterglow] canvas:is([data-engine$=raster],[data-engine^=metal],[data-engine^=sim-cpu])')&&!eye.rect){\n"], [1216, 1217, " if(priority>1&&!paused()&&!frozen&&nowMs()>holdUntil63&&nowMs()>scrollUntil&&!node.closest('[inert]'))Deep55.prepare?.(key);\n"], [1251, 1252, "window.Orbital55=Object.freeze({attach,detach,replay,sync,frameStats,deferScene});\n"]]}
+{
+ "Orbidue.js": [
+  [
+   6923,
+   6925,
+   " if(e.key!=='Escape'||busy||e.isComposing||e.defaultPrevented)return;\n // The regular two-pane deck always selects a detail. Escape should close\n // the visible search field before trying to dismiss that detail.\n if(layer.firstChild)close();\n else if(searching&&(!selected||duoPose==='regular'&&data.tab==='deck')){\n  e.preventDefault();\n  go('searchDeck');\n  phone.querySelector(isDuo?'[data-r54=searchDeck]':'button[data-do=searchDeck]')?.focus({preventScroll:true});\n }else if(selected)back();\n else if(data.tab==='prefs'&&!pickState56)settings31.back();\n"
+  ],
+  [
+   9196,
+   9209,
+   "  if(s.family&&ms>=s.clock.sweep&&!node.hidden)node.hidden=true;\n"
+  ],
+  [
+   9276,
+   9281,
+   "    if(plan.nativeFace){\n     // The native face owns the lift and alpha mask in all four layouts.\n     if(!mask.hidden&&ms>=s.clock.travel)mask.hidden=true;\n    }else if(!handedOff||!renderJob||renderJob.failed||performance.now()-renderJob.last>175)paint(ms);\n"
+  ],
+  [
+   14417,
+   14417,
+   "    search:data.tab==='deck'&&searching?query:null,filter,\n"
+  ],
+  [
+   14433,
+   14434,
+   "  if(data.tab==='deck'){\n   archived=!!transfer.archived;\n   if(typeof transfer.search==='string'){searching=true;query=transfer.search}\n   const key=transfer.filter;\n   if(typeof key==='string'&&(key==='active'||key==='paused'||Object.hasOwn(categories,key)))filter=key;\n  }\n"
+  ]
+ ]
+}

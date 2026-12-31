@@ -30,3 +30,202 @@ html[data-app=Duo][data-focus] .duo-canvas {padding:0}
 html[data-app=Duo][data-focus] {--stage-top:0px;--stage-low:0px}
 
 html[data-app=Duo] .duo-canvas { touch-action:manipulation }
+
+/* The live material is opaque. The original stays underneath for instant
+   navigation, reduced motion, or context loss. */
+#dc-phone orbidue-cover.planet39{mix-blend-mode:normal}
+#dc-phone orbidue-cover.planet39::before{content:none;animation:none}
+#dc-phone .cos37[data-preview=lite] .cos37-stage:after{content:none;animation:none}
+#dc-phone .cos37[data-preview=full] .cos37-stage{background-position:50% 50%}
+#dc-phone orbidue-cover canvas.orb54-body {
+ display:block;position:absolute;inset:0;width:100%;height:100%;
+ max-width:none;max-height:none;object-fit:cover;pointer-events:none;
+}
+#dc-phone[data-pose=table] .dr-screen:has(>.planet39)::after{
+ content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+ background:linear-gradient(90deg,#02041875,transparent),linear-gradient(0deg,#0505209e,transparent 48%);
+}
+#dc-phone[data-pose=table] .dr-screen>.planet39{z-index:-2}
+#dc-phone[data-reduce=true] .orb54-body{display:none!important}
+@media(prefers-reduced-motion:reduce){#dc-phone .orb54-body{display:none!important}}
+
+/* The decision sheet already blurs the background. The dissolving card
+   needs a single dark stationary surface, not a second full-screen blur. */
+#dc-phone > .del67-stage > .del67-veil,
+#dc-phone:is([data-pose=regular],[data-pose=table]) > .del67-stage > .del67-veil {
+ background:radial-gradient(ellipse at 55% 48%,#111626,#040610 77%);
+ -webkit-backdrop-filter:none;
+ backdrop-filter:none;
+}
+#dc-phone:not([data-pose=table])[data-dissolving] #dc-content {opacity:0;pointer-events:none}
+#dc-phone[data-dissolving] #dc-layers .del67-mask {
+ -webkit-backdrop-filter:none!important;backdrop-filter:none!important;background:rgba(4,6,14,.86);
+}
+#duefold-orbit #dc-phone[data-pose=table] #dc-content #duo-side.r54-face > .dc-ticket {
+ pointer-events:auto;touch-action:none;
+}
+#dc-phone > .del67-stage > canvas[data-tide-dust] {contain:strict}
+
+/* In tabletop mode the upper optical surface ends before the physical
+   hinge. Keep the clock legible and leave the lower ledger in place. */
+#duefold-orbit #dc-phone[data-pose=table]:has(>.del67-stage)>.status50 {
+ z-index:121;color:#f8faff;text-shadow:0 1px 3px #0008
+}
+#duefold-orbit #dc-phone[data-pose=table][data-dissolving] #dc-layers .del67-mask {
+ backdrop-filter:none;-webkit-backdrop-filter:none;background:transparent
+}
+#dc-phone[data-pose=table]>.del67-stage[data-screen=upper] {
+ inset:0 0 auto;height:calc(50% - var(--duo-gutter)/2);
+}
+#dc-phone[data-pose=table]>.del67-stage[data-screen=upper]>.del67-veil {
+ background:radial-gradient(ellipse at 50% 48%,#0a1122,#03050d 78%)
+}
+#dc-phone .del67-stage[data-screen=upper]>.del67-veil::before {
+ content:"";position:absolute;
+ left:var(--emit-x);top:var(--emit-y);width:var(--emit-width);height:var(--emit-height);
+ border-radius:var(--emit-radius);box-shadow:0 0 22px 2px var(--starlight),0 0 64px -6px var(--starlight);
+ opacity:0;transform:translateY(-4px) scale(1.025);pointer-events:none
+}
+#dc-phone>.del67-stage[data-screen=upper]::after {
+ content:"";position:absolute;inset:auto 6% 0;height:19px;z-index:3;
+ background:radial-gradient(ellipse at 50% 100%,var(--starlight),transparent 69%);
+ opacity:0;pointer-events:none
+}
+/* Composite the two reflections once. No per-frame style writes or
+   repeated 64pt shadow paints while the native card dissolves. */
+@keyframes table-charge {0%,100%{opacity:0}50%{opacity:.29}}
+@keyframes table-echo {0%,100%{opacity:0}50%{opacity:.04}}
+@media (prefers-reduced-motion:no-preference) {
+ #dc-phone:not([data-reduce=true])>.del67-stage[data-screen=upper]>.del67-veil::before {
+  animation:table-charge 480ms ease-in-out
+ }
+ #dc-phone:not([data-reduce=true])>.del67-stage[data-screen=upper]::after {
+  animation:table-echo 400ms ease-in-out 700ms
+ }
+}
+#dc-phone[data-pose=table]>.del67-stage[data-afterglow]>.del67-veil {
+ transition-duration:330ms
+}
+#dc-phone[data-pose=table]>.del67-stage[data-afterglow]>canvas[data-tide-dust] {
+ opacity:.74;transition-duration:475ms
+}
+
+/* Ledger exchange • preserve the phone sheet geometry and safe areas. */
+#dc-phone .tx57-area {margin:14px 0}
+#dc-phone .tx57-area input[hidden]{display:none!important}
+#dc-phone .tx57-area .dc-line {min-height:50px;gap:10px}
+#dc-phone .tx57-area .dc-line .dc-flex {white-space:normal;line-height:1.28;text-align:start;min-width:0;overflow-wrap:anywhere}
+#dc-phone .tx57-area .dc-line small {white-space:nowrap;flex:none;font-size:12px}
+#dc-phone .tx57-area .dc-line[aria-busy]{opacity:.48}
+#dc-phone .tx57-area .tx57-local{margin:7px 8px 2px;font-size:13px;line-height:1.45;color:var(--dc-note)}
+#dc-phone .tx57-preview .dc-sheettop h3{white-space:normal;overflow-wrap:anywhere;line-height:1.24}
+#dc-phone .tx57-body{padding:4px 2px 10px;color:var(--dc-ink);text-align:start;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+#dc-phone .tx57-file,#dc-phone .tx57-book{display:flex;align-items:center;gap:10px;font-size:14px;min-height:40px}
+#dc-phone .tx57-file svg,#dc-phone .tx57-book svg{flex:none;width:17px;height:17px;color:var(--dc-brand)}
+#dc-phone .tx57-file bdi:first-of-type,#dc-phone .tx57-book bdi{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#dc-phone .tx57-file bdi:last-child,#dc-phone .tx57-book span{flex:none;color:var(--dc-note);font-size:12px}
+#dc-phone .tx57-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin:10px 0 15px}
+#dc-phone .tx57-grid div{border-radius:14px;background:var(--dc-paper);padding:13px 4px;display:grid;text-align:center;align-content:start;gap:6px}
+#dc-phone .tx57-grid strong{font-size:clamp(16px,4.5cqi,21px);font-weight:600}
+#dc-phone .tx57-grid span{color:var(--dc-note);font-size:12px;line-height:1.28}
+#dc-phone .tx57-info{margin:10px 2px;color:var(--dc-note);font-size:14px;line-height:1.46}
+#dc-phone .tx57-info.warning{color:var(--dc-red,#d75649)}
+#dc-phone[data-mode=dark] .tx57-info.warning{color:#ffb28f}
+#dc-phone .tx57-btn{display:block;text-align:center;width:100%;min-height:46px;border-radius:16px;padding:11px;line-height:1.3;white-space:normal;background:var(--dc-paper);color:var(--dc-brand);font-size:16px;font-weight:580;margin-top:8px}
+#dc-phone .tx57-btn.primary{background:#245fcf;color:#fff}
+#dc-phone[data-mode=dark] .tx57-btn.primary{background:#c0dcff;color:#0a2243}
+#dc-phone .tx57-btn.quiet{background:none;margin-top:3px;font-size:15px;font-weight:500}
+#dc-phone .tx57-btn.destructive{color:white;background:#c22637}
+#dc-phone .tx57-btn:active{opacity:.77}
+#dc-phone .tx57-books{margin-top:10px}
+#dc-phone .tx57-book{border-top:1px solid var(--dc-line)}
+#dc-phone .tx57-preview{container-type:inline-size}
+@container (max-width:310px){#dc-phone .tx57-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+#dc-phone:lang(de) .tx57-grid,#dc-phone:lang(ru) .tx57-grid,#dc-phone:lang(ta) .tx57-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+#dc-phone .tx57-preview #dc-error:empty{display:none}
+#dc-phone .tx57-error:not(:empty){margin:9px 8px 0;color:var(--dc-red);font-size:14px;line-height:1.4;overflow-wrap:anywhere;scroll-margin-block:84px}
+#dc-phone .tx57-book small{max-width:40%;font-size:11px;color:var(--dc-note);text-align:end;line-height:1.2}
+#dc-phone .tx57-preview .tx57-btn{text-align:center;justify-content:center}
+#dc-phone[data-pose=table] .tx57-preview{mask-image:linear-gradient(#000 calc(100% - 29px),transparent calc(100% - 7px));padding-bottom:34px}
+#dc-phone .tx57-error:not(:empty){color:var(--dc-red,#cc3131)}
+#dc-phone[data-mode=dark] .tx57-error:not(:empty){color:#ffb28f}
+
+/* Keep the file hints in the scaled row's accessibility frame on Duo. */
+#dc-phone .tx57-area .dc-line small{direction:ltr;unicode-bidi:isolate}
+#dc-phone .tx57-error:empty{display:none}
+
+#dc-phone .tx57-area .dc-line[data-file-saved] svg:last-child{display:none}
+#dc-phone .tx57-area .dc-line[data-file-saved]::after{content:"✓";font-size:17px;color:var(--dc-brand);flex:none}
+#dc-phone .tx57-preview .tx57-btn[data-file-saved]::after{content:" ✓";font-weight:650}
+
+/* The timeline has fixed strip heights. Closed, offscreen rows need no
+   layout or paint until they approach a scroll port. */
+#dc-phone .dc-stack>.dc-slot:not(.is-hero) {
+ content-visibility:auto; contain-intrinsic-height:var(--strip);
+}
+
+/* The outgoing optical stage now occludes the already-painted, inert deck.
+   Reserve the full toast inset before revealing the new scroll position. */
+#dc-phone[data-prepaint][data-dissolving]:not([data-pose=table]) #dc-content{opacity:1}
+#duefold-orbit #dc-phone[data-pose=standard][data-prepaint] #dc-content>#dc-view{
+ padding-bottom:76px;scroll-padding-bottom:76px
+}
+#dc-phone>.del67-stage>.del67-veil,
+#dc-phone>.del67-stage>canvas[data-tide-dust]{will-change:opacity}
+#duefold-orbit #dc-phone:has(>.del67-stage) #dc-content>#dc-notice.del67-toast:not([hidden]){
+ -webkit-backdrop-filter:none;backdrop-filter:none;background:rgba(17,22,35,.97)
+}
+
+#dc-phone>.del67-stage>.del44-card{contain:layout paint style;will-change:transform}
+#dc-phone .dc-stack>.dc-slot{contain:layout style}
+
+#duefold-orbit #dc-phone:not([data-dissolving]) #dc-layers[data-delete]>.del67-mask{
+ -webkit-backdrop-filter:none;backdrop-filter:none;
+ background:radial-gradient(ellipse at center,#0c1020da,#030611ec);
+}
+
+/* Skip layout of distant Duo thumbnails when the dialog releases its
+   inert background. Leave room for the selection stroke and timeline. */
+@supports (overflow-clip-margin: 12px) {
+ #dc-phone[data-pose=regular] .dr-rail>.dr-row {
+  content-visibility:auto;contain-intrinsic-height:auto 92px;
+  overflow-clip-margin:12px
+ }
+}
+
+/* Keep the live editor out of a screen-sized backdrop pass on every frame.
+   Blur only the exposed strip above the opaque sheet. */
+#dc-phone .dc-scrim:has(>form[data-form^="editor:"]){
+ background:rgba(1,4,14,.76);
+ -webkit-backdrop-filter:none;
+ backdrop-filter:none;
+}
+#dc-phone:not([data-pose=table]) .dc-scrim:has(>form[data-form^="editor:"])::before{
+ content:"";position:absolute;inset:0 0 auto;height:40px;z-index:-1;pointer-events:none;
+ -webkit-backdrop-filter:blur(9px);backdrop-filter:blur(9px);
+}
+#dc-phone form[data-form^="editor:"] .qe-pass .oo-art{contain:strict;will-change:transform}
+
+/* The fan moves the same live card between slots. Never apply the
+   generic button press scale, overshoot, or an off-centre lite crop. */
+#dc-phone .sg-stage .sg-pass .cos37 .cos37-stage{background-position:50% 50%}
+#dc-phone .sg-stage button.sg-pass:active{scale:1}
+#dc-phone .sg-stage button.sg-pass[data-offset="0"]:active{filter:none}
+#dc-phone .sg-stage:not(.sg-tracking) button.sg-pass{
+ transition:opacity .18s ease-out,filter .2s ease-out
+}
+
+/* A ledger draft occupies its own pane, including on the split display. */
+#dc-phone .bk37-stage > .draft71 {
+  position:absolute;inset:0;z-index:2;display:grid;place-items:center;
+  grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);
+  padding:16px 14px max(24px,env(safe-area-inset-bottom,0px));
+  background:rgba(4,6,15,.62);backdrop-filter:blur(11px);-webkit-backdrop-filter:blur(11px)
+}
+#dc-phone[data-pose=table] .bk37-stage > .draft71 {
+  grid-template-rows:minmax(0,1fr) var(--duo-gutter,26px) minmax(0,1fr);
+  padding:0 24px
+}
+#dc-phone:is([data-pose=compact],[data-pose=table]) .bk37-stage > .draft71 {
+  padding-right:calc(var(--duo-track,68px) + 14px)
+}

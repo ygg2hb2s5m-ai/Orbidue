@@ -1,11 +1,15 @@
 """Run in the foreground, one launch at a time. Capture real WKWebView rAF intervals."""
 from pathlib import Path
-import json, os, subprocess, time
+import json, os, subprocess, time, plistlib
 device=os.environ['SIM_ID']
 bundle='app.orbidue.interactive'
 sim=['xcrun','simctl']
 container=Path(subprocess.check_output(sim+['get_app_container',device,bundle,'data'],text=True).strip())
 dest=Path('captures')
+app=Path(subprocess.check_output(sim+['get_app_container',device,bundle,'app'],text=True).strip())
+info=plistlib.loads((app/'Info.plist').read_bytes())
+assert info['CFBundleShortVersionString']=='1.0.0' and info['UIDeviceFamily']==[1], 'Check version and iPhone-only target'
+print('Installed iPhone build',info['CFBundleShortVersionString'])
 reports=[]
 errors=[]
 for pose in ['table','standard','compact','regular']:
@@ -32,6 +36,8 @@ for pose in ['table','standard','compact','regular']:
         print('METAL',json.dumps({k:({a:b for a,b in v.items() if a!='intervalsMs'} if isinstance(v,dict) else v) for k,v in data.get('metal',{}).items()}))
         if not data.get('ok') or (data['pose'],data['cover'])!=(pose,cover):
             errors.append((pose,cover,data.get('error')))
+        elif cover=='hole' and len(data.get('checks',[]))!=13:
+            errors.append((pose,cover,'Interaction checks not run'))
         else:
             reports.append(data)
     if len(errors)>=2 and not reports:
@@ -39,9 +45,13 @@ for pose in ['table','standard','compact','regular']:
 with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as summary:
     print('## WKWebView deletion timing\n\n'+(dest/'device.txt').read_text(),file=summary)
     print('Callback cadence during the live particle stage, not physical display presentation. Handoff is measured from the confirm click to interactive Undo.\n',file=summary)
-    print('| Layout | Cover | Engine | FPS | P95 ms | Max ms | >25 ms | Undo ms | Next ms |\n|---|---|---|---:|---:|---:|---:|---:|---:|',file=summary)
+    print('| Layout | Cover | Engine | FPS | P95 ms | Max ms | >25 ms | Undo ms | Next ms |\n|---|---|---|---:|---:|---:|---:|---:|---:|---:|',file=summary)
     for r in reports:
         print('| {pose} | {cover} | {engine} | {fps} | {p95Ms} | {maxMs} | {slowFrames} | {handoffMs} | {nextMs} |'.format(**r),file=summary)
+    print('\n### Post-restore interactions',file=summary)
+    for row in reports:
+        if row.get('checks'):
+            print('-',row['pose'],len(row['checks']),'checks:',', '.join(row['checks']),file=summary)
 if errors or len(reports)!=8:
     raise SystemExit(str(errors))
 def intervals(row):
@@ -52,11 +62,13 @@ def intervals(row):
 with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as summary:
     print('\n## Native render path and restore\n',file=summary)
     print('FPS / P95 interval in milliseconds. Presentation uses drawable.presentedTime if available. Completed uses command buffer callbacks only. Restore measures synchronous work through the first restored ledger state. Results are from a virtual device.\n', file=summary)
-    print('| Layout | Cover | Renderer | Samples | Presented | Completed | Restore ms |\n|---|---|---|---:|---:|---:|---:|',file=summary)
+    print('| Layout | Cover | Renderer | Samples | Presented | Completed | Simulator CPU commits | Restore ms |\n|---|---|---|---:|---:|---:|---:|---:|',file=summary)
     for row in reports:
         metal = row.get('metal',{})
-        print('|',row['pose'],'|',row['cover'],'|',row.get('nativeMode'),'|',row.get('samples'),'|',intervals(metal.get('presented',{})),'|',intervals(metal.get('completed',{})),'|',row.get('restoreMs'),'|', file=summary)
-        if metal.get('errors') or (metal.get('device','unavailable')!='unavailable' and metal.get('completed',{}).get('frames',0)<4):
+        print('|',row['pose'],'|',row['cover'],'|',row.get('nativeMode'),'|',row.get('samples'),'|',intervals(metal.get('presented',{})),'|',intervals(metal.get('completed',{})),'|',intervals(metal.get('simulatorCommits',{})),'|',row.get('restoreMs'),'|', file=summary)
+        mode=row.get('nativeMode','')
+        metric='simulatorCommits' if mode.startswith('sim-cpu') else 'completed'
+        if not mode.startswith(('metal','sim-cpu')) or metal.get('errors') or metal.get(metric,{}).get('frames',0)<4:
             errors.append((row['pose'],row['cover'],'Native renderer did not complete the draw'))
 if errors:
     raise SystemExit(str(errors))

@@ -1,7 +1,8 @@
 // One app origin and one active layout. The simulator scheme selects the first frame.
 (() => {
   'use strict';
-  const requested = new URLSearchParams(location.search).get('model') || window.orbidueStart;
+  const requested = document.documentElement.dataset.siteLayout ||
+    new URLSearchParams(location.search).get('model') || window.orbidueStart;
   const layout = requested === 'Duo' ? 'Duo' : 'iPhone';
   document.documentElement.dataset.app = layout;
   document.getElementById('css-'+layout).media = 'all';
@@ -23,7 +24,7 @@
     let chosen = candidates[layout==='Duo'?1:0];
     if (phone.payload && duo.payload && phone.payload !== duo.payload) {
       // A native prompt is needed before the JS ledger starts reading its store.
-      chosen = window.confirm('检测到两份不同的旧账本。选择要在两种机型共用的起始数据。原始数据都会保留。\n\n\nWhich data should both layouts use? Both originals are kept.') ? phone : duo;
+      chosen = window.confirm('两份旧账本不同。两种机型将共用一份起始数据。确定选标准 iPhone，取消选 Duo。旧数据均保留。\n\nChoose a starting ledger for both layouts. OK uses iPhone. Cancel uses Duo. Both originals are kept.') ? phone : duo;
     } else if (!chosen.payload) {
       chosen = candidates.find(x=>x.payload) || candidates.find(x=>localStorage.getItem(x.prefix+'preferences.v2')) || chosen;
     }
