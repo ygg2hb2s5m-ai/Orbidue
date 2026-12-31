@@ -100,7 +100,11 @@ inline float3 position63(thread const Seed63& a,thread Grain& g,thread const Sce
         g.kind=0u;
     } else {
         authored(theme,s,g,t,cue);
-        if(p[3].z>0.0f) {
+        // The authored gravity path owns the entire pose once the blend
+        // reaches zero. Skip a second well, turn and pull for both position
+        // samples, including the very dense bipolar jet. The tail sample
+        // evaluates its own time so it can still lie inside the blend.
+        if(p[3].z>0.0f && t<.52f) {
             const float join=1.0f-ease45(t/.52f);
             const float2 well=p[1].zw, offset=well*(1.0f-ease45((cue-160.0f)/560.0f));
             const float2 d=a.xyuv.xy-well;
@@ -335,7 +339,11 @@ fragment half4 plateLight68(Plate68 in [[stage_in]], texture2d<half> artwork [[t
     const float edge = length(max(d,float2(0.0f)))-in.radius;
     const float aa = max(fwidth(edge),.001f);
     const float coverage = saturate(.5f-edge/aa)*in.opacity;
-    const half alpha = erosion.sample(linearEdge,in.erosion).r;
-    return artwork.sample(linearEdge,in.uv)*(alpha*half(coverage));
+    // An erased pixel contributes exactly zero to premultiplied blending.
+    // Test the filtered mask, never a quantized threshold. Explicit level
+    // zero keeps the one-level artwork lookup independent of quad divergence.
+    const half weight = erosion.sample(linearEdge,in.erosion).r*half(coverage);
+    if(weight==0.0h) return half4(0.0h);
+    return artwork.sample(linearEdge,in.uv,level(0.0f))*weight;
 }
 #endif

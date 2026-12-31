@@ -193,6 +193,9 @@
           out.buffer=canvas.width+'x'+canvas.height;
         }
       }
+      if(surface&&out.faceTransferMs==null&&surface.dataset.engine==='metal-fused'){
+        out.faceTransferMs=round(performance.now()-t0);
+      }
       if(out.handoffMs==null){
         const button=action('undo');
         if(button&&!button.disabled&&!button.closest('[hidden],[inert]')&&!q('#dc-content').inert){
@@ -203,7 +206,7 @@
       }
     };
     const monitor=new MutationObserver(observe);
-    monitor.observe(phone,{childList:true,subtree:true,attributes:true,attributeFilter:['inert','hidden','data-afterglow','data-prepaint']});
+    monitor.observe(phone,{childList:true,subtree:true,attributes:true,attributeFilter:['inert','hidden','data-afterglow','data-prepaint','data-engine']});
     const started=performance.now();
     t0=started;
     confirm.click();
@@ -283,6 +286,9 @@
     await after(()=>items().length===2,'restored entry');
     expect(items()[0].name==='Alpha','Undo restored wrong card');
     out.restoreMs=round(performance.now()-restoreStart);
+    const back=q(nextSelector);
+    expect(back?.dataset.id==='item0' && back.dataset.paint===cover+'3' &&
+      back.textContent.includes('Alpha') && !back.closest('[inert]'),'Undo restored stale cover or detail');
     await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
     out.restoreTwoFramesMs=round(performance.now()-restoreStart);
     out.nativeMode=surface?.dataset?.engine;

@@ -105,10 +105,39 @@ private struct Face68 {
     }
 }
 
+// Prepare a swapchain for the measured viewport during the decision.
+// This layer is detached and has a single owner. The worker releases the
+// unpresented drawable before publishing the surface to the main actor.
+// A fast tap, rotation or cancellation never waits for this operation.
+private final class ReadySurface69: @unchecked Sendable {
+    let layer = CAMetalLayer()
+    let size: CGSize
+    let scale: CGFloat
+    init(_ gpu: ParticlePipeline, size: CGSize, scale: CGFloat) {
+        self.size = size
+        self.scale = scale
+        layer.maximumDrawableCount = 3
+        layer.device = gpu.device
+        layer.pixelFormat = .bgra8Unorm
+        layer.isOpaque = false
+        layer.framebufferOnly = true
+        layer.contentsScale = scale
+        layer.frame = CGRect(origin: .zero, size: size)
+        layer.drawableSize = CGSize(width: ceil(size.width*scale), height: ceil(size.height*scale))
+    }
+    func prime() -> Bool {
+        autoreleasepool { layer.nextDrawable() != nil }
+    }
+}
+
 private final class MetalPass: DissolvePass {
     let generation = UUID()
     var layer: CALayer { surface }
-    let surface = CAMetalLayer()
+    let surface: CAMetalLayer
+    // The first command that actually contains the face owns the transfer.
+    // Merely starting a display link does not mean any pixels exist yet.
+    var onFirstFace: (@MainActor @Sendable (UUID) -> Void)?
+    private var faceSubmitted = false
     let pipeline: ParticlePipeline
     private let inflight = DispatchSemaphore(value: 3)
     // A snapshot that raced a tap may finish during the lift. Publish an
@@ -137,7 +166,7 @@ private final class MetalPass: DissolvePass {
     private let count, lanes: Int
     private var params: [Float]
 
-    init?(_ gpu: ParticlePipeline, _ upload: Data, _ parameters: [Float], size: CGSize, scale: CGFloat, ready: ParticleBuffers63?) {
+    init?(_ gpu: ParticlePipeline, _ upload: Data, _ parameters: [Float], size: CGSize, scale: CGFloat, ready: ParticleBuffers63?, prepared: ReadySurface69?) {
         count = Int(parameters[31])
         lanes = Int(parameters[17])
         guard count > 0, count <= 2100, lanes > 0, lanes <= 48, count*lanes <= 100000,
@@ -147,14 +176,11 @@ private final class MetalPass: DissolvePass {
         guides = buffers.guides
         pipeline = gpu
         params = parameters
-        surface.maximumDrawableCount = 3
-        surface.device = gpu.device
-        surface.pixelFormat = .bgra8Unorm
-        surface.isOpaque = false
-        surface.framebufferOnly = true
-        surface.contentsScale = scale
-        surface.frame = CGRect(origin: .zero, size: size)
-        surface.drawableSize = CGSize(width: ceil(size.width*scale), height: ceil(size.height*scale))
+        if let prepared, prepared.size == size, prepared.scale == scale {
+            surface = prepared.layer
+        } else {
+            surface = ReadySurface69(gpu, size: size, scale: scale).layer
+        }
         params[29] = Float(surface.drawableSize.width)/(2*parameters[0])
     }
 
@@ -216,6 +242,14 @@ private final class MetalPass: DissolvePass {
                 }
             }
             #endif
+            if plate != nil, !faceSubmitted, let onFirstFace {
+                faceSubmitted = true
+                let id = generation
+                cmd.addCompletedHandler { command in
+                    guard command.status == .completed else { return }
+                    DispatchQueue.main.async { onFirstFace(id) }
+                }
+            }
             cmd.addCompletedHandler { [inflight] command in
                 inflight.signal()
                 #if DEBUG && targetEnvironment(simulator)
@@ -293,6 +327,8 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
     private var rendererThread: Thread?
     private var epoch = 0.0, duration = 0.0
     private var active = "", warming = ""
+    private var readySurface: ReadySurface69?
+    private var waitingForPlate: ((String) -> Void)?
     private var snapshot: CGImage?
     private var atlas: CGImage?
     private var photoTexture: MTLTexture?
@@ -308,6 +344,7 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
     static var cardPreparation = "not-started"
     static var streamPrepared = false, fusedCard = false
     static var plateDraws = 0, firstMetalMs = 0.0
+    static var preallocated = false, firstFaceMs = 0.0
     static func metrics() -> [String: Any] {
         func stats(_ samples: [Double]) -> [String: Any] {
             let sorted = Array(Set(samples)).sorted()
@@ -316,6 +353,7 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
                     "fps": gaps.isEmpty ? 0 : 1000*Double(gaps.count)/gaps.reduce(0,+)]
         }
         return ["device":deviceName, "streamPrepared":streamPrepared, "coreAnimationCard":nativeFace, "fusedCard":fusedCard,
+                "preparedSurface":preallocated, "faceReadyMs":firstFaceMs,
                 "fusedFrames":plateDraws, "firstMetalMs":firstMetalMs, "cardPreparation":cardPreparation, "errors": errors,
                 "drawableWaitMs":drawableMs, "gpuExecutionMs":gpuMs,
                 "simulatorCommits":stats(software), "presented":stats(presented), "completed":stats(completed)]
@@ -377,6 +415,18 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
             config.rect = bounds
             config.afterScreenUpdates = false
             let prepared = pipeline?.plate == nil ? nil : pipeline
+            if let prepared, let stage = rect(body["stage"], in: web),
+               stage.width <= web.bounds.width + 1, stage.height <= web.bounds.height + 1 {
+                let surface = ReadySurface69(prepared, size: stage.size,
+                    scale: web.window?.screen.scale ?? web.traitCollection.displayScale)
+                DispatchQueue.global(qos:.userInitiated).async { [weak self] in
+                    guard surface.prime() else { return }
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, self.warming == token, self.active != token else { return }
+                        self.readySurface = surface
+                    }
+                }
+            }
             web.takeSnapshot(with: config) { [weak self] image, _ in
                 guard let self, self.warming == token, let photo = image?.cgImage else { return }
                 self.snapshot = photo
@@ -452,7 +502,8 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
         var renderer: DissolvePass?
         if let gpu = pipeline {
             renderer = MetalPass(gpu, seeds, params, size: bounds.size, scale: scale,
-                                 ready: stream?.data.count == seeds.count ? stream?.buffers : nil)
+                                 ready: stream?.data.count == seeds.count ? stream?.buffers : nil,
+                                 prepared: warming == token ? readySurface : nil)
         }
         var engine = "metal"
         #if targetEnvironment(simulator)
@@ -477,6 +528,26 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
             metal.offer(Face68(pipeline:plate,image:photo,mask:mask,radius:Float(radius)))
             return true
         }
+        func transferWhenDrawn() {
+            // A single-use WebKit reply. The lift remains visible while
+            // nextDrawable() is blocked. The fallback timer and stop()
+            // settle a missing frame without blocking user interaction.
+            waitingForPlate = { mode in replyHandler(mode,nil) }
+            let id = pass.generation
+            DispatchQueue.main.asyncAfter(deadline:.now() + max(0, (raw[10] - raw[28])/1000)) { [weak self] in
+                guard let self, self.session?.generation == id else { return }
+                self.resolvePlate("metal")
+            }
+        }
+        if let metal = pass as? MetalPass {
+            metal.onFirstFace = { [weak self] id in
+                guard let self, self.session?.generation == id, self.waitingForPlate != nil else { return }
+                #if DEBUG && targetEnvironment(simulator)
+                Self.firstFaceMs = (CACurrentMediaTime() - self.epoch)*1000
+                #endif
+                self.resolvePlate("metal-fused")
+            }
+        }
         let merged = offerFace()
         epoch = CACurrentMediaTime() - raw[28]/1000
         duration = raw[12]
@@ -487,6 +558,8 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
         Self.fusedCard = false
         Self.plateDraws = 0
         Self.firstMetalMs = 0
+        Self.firstFaceMs = 0
+        Self.preallocated = readySurface != nil && pass.layer === readySurface?.layer
         Self.cardPreparation = warming == token ? "preparing" : "no-matching-preview"
         Self.software = []; Self.drawableMs = []; Self.gpuMs = []
         Self.presented = []; Self.completed = []; Self.errors = 0
@@ -527,7 +600,7 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
             Self.fusedCard = true
             Self.cardPreparation = "single-pass"
             #endif
-            replyHandler("metal-fused",nil)
+            transferWhenDrawn()
             return
         }
         // Metal and the WebKit lift are already moving. If preparing the
@@ -549,7 +622,7 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
                 Self.fusedCard = true
                 Self.cardPreparation = "joined-lift"
                 #endif
-                replyHandler("metal-fused", nil)
+                transferWhenDrawn()
                 return
             }
             // A delayed main-thread callback can miss the poll deadline
@@ -662,7 +735,14 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
         if ms >= 0 { session?.submit(ms) }
     }
 
+    private func resolvePlate(_ mode: String) {
+        let pending = waitingForPlate
+        waitingForPlate = nil
+        pending?(mode)
+    }
+
     func stop() {
+        resolvePlate("metal")
         rendererThread?.cancel()
         rendererThread = nil
         display?.invalidate()
@@ -675,6 +755,7 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
     }
 
     private func clearWarm() {
+        readySurface = nil
         cachedStream = nil
         photoTexture = nil
         maskTexture = nil

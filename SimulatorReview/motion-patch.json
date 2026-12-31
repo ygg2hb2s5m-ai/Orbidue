@@ -1,31 +1,66 @@
 {
  "Orbidue.js": [
   [
-   9449,
-   9449,
-   "  // Hold the last visible frame for the decision, never start up another\n  // full moon or accretion shader behind an incoming snapshot. Copy only\n  // the optical canvas: text and amounts remain native-resolution DOM.\n  const source=activeCard54();\n  const art=thumbnail.querySelector('orbidue-cover');\n  const pixels=source?.querySelector('orbidue-cover canvas.orb54-body');\n  if(art&&pixels?.width>1&&pixels.height>1&&source.dataset.paint===thumbnail.dataset.paint){\n   try{\n    const plate=document.createElement('canvas');\n    plate.width=pixels.width;plate.height=pixels.height;\n    plate.className='orb54-body';\n    plate.style.objectPosition=pixels.style.objectPosition;\n    const surface=plate.getContext('2d',{alpha:false});\n    surface.drawImage(pixels,0,0);\n    art.append(plate);\n    thumbnail.closest('.del67-preview').setAttribute('data-imprinted','');\n   }catch{ /* Context loss leaves the original full-resolution material. */ }\n  }\n"
+   8683,
+   8684,
+   "      lift:clock.lift,sweep:clock.sweep,card:bounds63(card),stage:stageBounds69(slot.area)}).catch(()=>{});\n"
   ],
   [
-   9462,
-   9463,
-   " iconsWithin61(sheet);\n"
+   8783,
+   8783,
+   "  if(card.closest('.del67-preview[data-imprinted]')&&slot.primed===origin(slot))return;\n"
   ],
   [
-   9466,
-   9468,
-   "  if(native63){\n   // On a busy web process the button may be pressed before the sheet's\n   // finished promise. A moving miniature has a different table crop key.\n   // Settle it first so the warm and the click use the exact same bounds.\n   if(entrance?.playState==='running')entrance.finish();\n   Space44.warm(thumbnail);\n  }else Space44.imprint(thumbnail);\n"
+   8963,
+   8964,
+   "  if(s.clock.gravity&&!g.drift&&t<.52){\n"
+  ],
+  [
+   9217,
+   9217,
+   "// Keep the exact same rounding and upper-screen crop at warm and play.\nfunction stageBounds69(area){\n const scale=isDuo?duoScale||1:1;\n return [area.left*scale/innerWidth,area.top*scale/innerHeight,\n  area.width*scale/innerWidth,area.height*scale/innerHeight];\n}\n"
+  ],
+  [
+   9242,
+   9245,
+   " const bounds=stageBounds69(area);\n"
+  ],
+  [
+   9545,
+   9545,
+   "// An immediate restore changes only the current detail. Build it from the\n// committed projection, never from stale HTML. Other routes, an intervening\n// edit, a change of pose or a missing successor use the normal full render.\nfunction restoreDetail69(saved){\n if(duoPose==='regular'||saved.pose!==duoPose||!saved.successor?.isConnected||\n    saved.tab!=='deck'||phone.dataset.tab!=='deck'||saved.day!==today||\n    saved.lang!==activeLanguage59()||saved.deck!==scope37()||duoQueued)return false;\n const list=filtered();\n if(list[saved.slot]!==saved.t)return false;\n const body=document.createElement('template');\n body.innerHTML=reading39(()=>detail(saved.t,list));\n const face=body.content.querySelector('.dc-ticket');\n if(!face||face.dataset.id!==saved.t.id)return false;\n iconsWithin61(body.content);\n watchRows61?.disconnect();watchRows61=null;\n stopLive();\n phone.dataset.page=phone.dataset.route='detail';\n mood(saved.t.paint);\n view.replaceChildren(body.content);\n if(isDuo){\n  detail54();syncRight54();\n  for(const b of view.querySelectorAll('button[aria-label]'))if(!b.title)b.title=b.getAttribute('aria-label');\n }\n // Keep the navigation lens and the outer device frame mounted. Only\n // the restored view needs fitting, including its top card on the table.\n fitLocalization46(view);fitReadouts26(view);\n if(duoPose==='table')fitReadouts26(duoSide);\n playLive(face);\n return true;\n}\n"
+  ],
+  [
+   9570,
+   9571,
+   " try{reused=restoreRail63(saved)||restoreDetail69(saved)}catch(error){console.warn('Rebuilding restored timeline',error)}\n"
+  ],
+  [
+   9773,
+   9773,
+   "   // Move the blurred tool rail to its new geometry under the opaque veil.\n   // It stays inert until the ledger update passes all consistency checks.\n   if(isDuo)syncRight54();\n"
+  ],
+  [
+   9944,
+   9945,
+   "  if(prepared.mounted){\n   saved.prelaid=true;saved.landing=prepared.landing;\n   saved.successor=prepared.mounted;saved.pose=prepared.pose;\n   saved.day=prepared.today;saved.lang=prepared.lang;\n  }\n"
+  ],
+  [
+   12794,
+   12795,
+   "  const stagedDeck=busy&&!regular&&!table&&data.tab==='deck'&&phone.hasAttribute('data-prepaint');\n  if(selected&&!stagedDeck){\n"
   ]
  ],
  "Stellar55.js": [
   [
-   1276,
-   1276,
-   "   // When the source was scrolled out of view, generate exactly one\n   // full-detail frame. Wake-up on Cancel is driven by the normal sync.\n   if(lead.priority===8){\n    lead.node.closest('.del67-preview')?.setAttribute('data-imprinted','');\n    mode='imprinted';lastTime=0;return;\n   }\n"
+   1391,
+   1392,
+   "  // The iOS bridge uses Metal or its 2D emergency fallback. Compiling\n  // the separate WebGL dust program here competes with the live material.\n  const bridge=location.protocol==='file:'&&window.webkit?.messageHandlers?.dust63;\n  if(!bridge&&!paused()&&!warming){\n"
   ],
   [
-   1331,
-   1332,
-   " if(!img||clips.has(node)||node.closest('.del67-stage,.del67-preview[data-imprinted]'))return;\n"
+   1393,
+   1394,
+   "   idle(()=>{\n    warming=false;\n    if(node.isConnected&&!paused()&&!frozen&&nowMs()>=holdUntil63&&\n       !device?.querySelector('.del67-stage'))Micro55.warm();\n   });\n"
   ]
  ]
 }

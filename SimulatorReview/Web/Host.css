@@ -234,3 +234,10 @@ html[data-app=Duo] .duo-canvas { touch-action:manipulation }
 #dc-phone:is([data-pose=compact],[data-pose=table]) .bk37-stage > .draft71 {
   padding-right:calc(var(--duo-track,68px) + 14px)
 }
+
+/* The successor's ambient colour is set behind a fully opaque veil.
+   Do not animate an invisible full-viewport gradient into the reveal.
+   The tabletop's exposed controls retain their original transition. */
+#duefold-orbit #dc-phone:not([data-pose=table])[data-dissolving]::before {
+ transition:none;
+}
