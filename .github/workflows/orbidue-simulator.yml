@@ -8,7 +8,7 @@ jobs:
   simulator:
     name: Orbidue 1.0.0 · four layouts · ARM64
     runs-on: macos-26
-    timeout-minutes: 22
+    timeout-minutes: 32
     defaults:
       run:
         shell: bash
@@ -78,12 +78,14 @@ jobs:
 
 
       - name: Install the measured app
+        id: install
         run: |
           xcrun simctl install "$SIM_ID" "$RUNNER_TEMP/OrbidueBuild/Build/Products/Debug-iphonesimulator/Orbidue.app"
       - name: Time real deletion and undo on both covers in each layout
         run: python3 -u measure.py
       - name: Exercise native sharing, Files and restore in all four layouts
-        timeout-minutes: 11
+        if: always() && steps.install.outcome == 'success' && !cancelled()
+        timeout-minutes: 12
         run: |
           xcrun simctl terminate "$SIM_ID" app.orbidue.interactive || true
           xcodebuild test -project Orbidue.xcodeproj -scheme Orbidue \

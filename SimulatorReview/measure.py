@@ -15,14 +15,31 @@ errors=[]
 for pose in ['table','standard','compact','regular']:
     for cover in ['hole','moon']:
         path=container/'Documents'/('frames-'+pose+'-'+cover+'.json')
-        path.unlink(missing_ok=True)
         cmd=sim+['launch','--terminate-running-process',device,bundle,'-MeasureFrames','-pose-'+pose,'-cover-'+cover]
         if pose!='standard':
             cmd.append('-Duo')
-        subprocess.run(cmd,check=True,timeout=50)
-        limit=time.monotonic()+38
-        while not path.is_file() and time.monotonic()<limit:
-            time.sleep(.4)
+        # The first launch on a newly booted runner can block simctl for
+        # over 50s. Only retry launch faults, never a reported test failure.
+        for attempt in range(2):
+            path.unlink(missing_ok=True)
+            print("Starting",pose,cover,"attempt",attempt+1)
+            try:
+                subprocess.run(cmd,check=True,timeout=150 if not reports else 85)
+                limit=time.monotonic()+75
+            except (subprocess.CalledProcessError,subprocess.TimeoutExpired) as err:
+                print("Launch command failed:",err)
+                # simctl can time out after successfully starting the app.
+                limit=time.monotonic()+15
+            while not path.is_file() and time.monotonic()<limit:
+                time.sleep(.4)
+            if path.is_file():
+                break
+            if not attempt:
+                print("Checking SpringBoard before retry",pose,cover)
+                try:
+                    subprocess.run(sim+["bootstatus",device,"-b"],check=True,timeout=65)
+                except (subprocess.CalledProcessError,subprocess.TimeoutExpired) as err:
+                    print("Simulator unavailable",err)
         if not path.is_file():
             errors.append((pose,cover,'Report timeout'))
             print('Missing frame report',pose,cover)
