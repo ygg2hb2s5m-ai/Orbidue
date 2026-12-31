@@ -9,13 +9,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - lane: portrait
-            poses: standard,compact
-            tests: test01StandardJSON test05OuterCSV
-          - lane: wide
-            poses: regular,table
-            tests: test04DuoCSV test06TableJSON
+        # Targeted reruns can omit already-passing portrait reports.
+        lane: ${{ fromJSON(contains(github.event.head_commit.message, '[wide-only]') && '["regular","table"]' || '["regular","table","portrait"]') }}
     name: Orbidue 1.0.0 · ${{ matrix.lane }} · ARM64
     runs-on: macos-26
     timeout-minutes: 27
@@ -91,22 +86,11 @@ jobs:
         id: install
         run: |
           xcrun simctl install "$SIM_ID" "$RUNNER_TEMP/OrbidueBuild/Build/Products/Debug-iphonesimulator/Orbidue.app"
-      - name: Measure the requested layouts
-        timeout-minutes: 11
-        env:
-          POSES: ${{ matrix.poses }}
-        run: python3 -u measure.py
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: timing-${{ matrix.lane }}
-          path: SimulatorReview/captures/
-          retention-days: 14
       - name: Exercise native sharing, Files and restore
         if: always() && steps.install.outcome == 'success' && !cancelled()
         timeout-minutes: 9
         env:
-          TESTS: ${{ matrix.tests }}
+          TESTS: ${{ matrix.lane == 'regular' && 'test04DuoCSV' || matrix.lane == 'table' && 'test06TableJSON' || 'test01StandardJSON test05OuterCSV' }}
         run: |
           xcrun simctl terminate "$SIM_ID" app.orbidue.interactive || true
           tests=()
@@ -121,6 +105,18 @@ jobs:
               exit 1
             }
           grep -E 'TRANSFER58|Test Case |Executed [0-9]+ test' captures/touch.log | cut -c1-240 | tail -42
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: transfer-${{ matrix.lane }}
+          path: SimulatorReview/captures/
+          retention-days: 14
+      - name: Measure the requested layouts
+        if: always() && steps.install.outcome == 'success' && !cancelled()
+        timeout-minutes: 9
+        env:
+          POSES: ${{ matrix.lane == 'portrait' && 'standard,compact' || matrix.lane }}
+        run: python3 -u measure.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
