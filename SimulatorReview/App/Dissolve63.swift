@@ -143,6 +143,7 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
     static var presented = [Double](), completed = [Double](), errors = 0
     static var software = [Double]()
     static var deviceName = "unavailable", nativeFace = false
+    static var cardPreparation = "not-started"
     static func metrics() -> [String: Any] {
         func stats(_ samples: [Double]) -> [String: Any] {
             let sorted = Array(Set(samples)).sorted()
@@ -150,7 +151,7 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
             return ["frames": sorted.count, "intervalsMs": gaps,
                     "fps": gaps.isEmpty ? 0 : 1000*Double(gaps.count)/gaps.reduce(0,+)]
         }
-        return ["device":deviceName, "coreAnimationCard":nativeFace, "errors": errors,
+        return ["device":deviceName, "coreAnimationCard":nativeFace, "cardPreparation":cardPreparation, "errors": errors,
                 "simulatorCommits":stats(software), "presented":stats(presented), "completed":stats(completed)]
     }
     #endif
@@ -259,6 +260,7 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
         duration = raw[12]
         #if DEBUG && targetEnvironment(simulator)
         Self.nativeFace = false
+        Self.cardPreparation = warming == token ? "preparing" : "no-matching-preview"
         Self.software = []
         Self.presented = []; Self.completed = []; Self.errors = 0
         #endif
@@ -281,18 +283,22 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
         // texture raced the tap, let CA join the same clock during the
         // lift. Never make the first particle, commit or undo wait for it.
         let radius = body["radius"] as? Double ?? 18
-        let cutoff = epoch + min(0.16, max(0, raw[8] / 1000 - 0.035))
+        let cutoff = epoch + min(0.19, max(0, raw[8] / 1000 - 0.035))
         func attachIfReady() {
             guard self.active == token, self.host === container, self.warming == token else {
                 replyHandler(engine, nil)
                 return
             }
             let remaining = cutoff - CACurrentMediaTime()
-            if let image = self.snapshot, let mask = self.atlas, remaining > 0 {
+            // A delayed main-thread callback can miss the poll deadline
+            // even when both textures were ready during the lift.
+            if let image = self.snapshot, let mask = self.atlas,
+               CACurrentMediaTime() - self.epoch < raw[8] / 1000 {
                 self.lift(image, mask, raw, container, radius: radius)
                 self.clearWarm()
                 #if DEBUG && targetEnvironment(simulator)
                 Self.nativeFace = true
+                Self.cardPreparation = "ready"
                 #endif
                 replyHandler(engine + "-ca", nil)
             } else if remaining > 0 {
@@ -300,6 +306,9 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
                     attachIfReady()
                 }
             } else {
+                #if DEBUG && targetEnvironment(simulator)
+                Self.cardPreparation = self.snapshot == nil ? "late-snapshot" : self.atlas == nil ? "late-mask" : "past-lift"
+                #endif
                 self.clearWarm()
                 replyHandler(engine, nil)
             }

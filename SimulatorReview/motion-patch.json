@@ -1,19 +1,19 @@
 {
  "Orbidue.js": [
   [
-   8601,
-   8601,
-   "  // A quick confirmation can beat prewarming, especially on a cold\n  // WKWebView. Never encode a 64-frame PNG in the playing animation.\n  // Sample only the visible phase from the same feathered release map.\n  function coldMask(node){\n   const tile=document.createElement('canvas');\n   tile.width=nx;tile.height=ny;\n   const ctx=tile.getContext('2d'),frame=ctx.createImageData(nx,ny);\n   const style=node.style;\n   let last=0;\n   return ms=>{\n    const k=phase(ms);\n    if(k<=last)return;\n    last=k;\n    if(k===steps){node.hidden=true;return}\n    const clock=lift+step*k,lo=clock-feather/2,hi=clock+feather/2;\n    for(let i=0;i<grid.length;i++){\n     const at=grid[i];\n     frame.data[4*i+3]=at>=hi?255:at<=lo?0:Math.round(255*alpha(at,k));\n    }\n    ctx.putImageData(frame,0,0);\n    style.webkitMaskImage=style.maskImage='url(\"'+tile.toDataURL('image/png')+'\")';\n    style.webkitMaskSize=style.maskSize='100% 100%';\n   };\n  }\n"
+   8499,
+   8502,
+   " // One normalized time field drives both the mask and particle births.\n // Warm masks use a padded atlas. A cold confirm samples the same field.\n"
   ],
   [
-   8602,
-   8602,
-   "   if(!texture)return coldMask(node);\n"
+   8678,
+   8679,
+   "  if(!entrance){prime();return}\n  // WKWebView may deliver animation.finished *after* a quick confirmation\n  // on a busy device. Prime once at the end of the visual duration even\n  // when the rendering process hasn't scheduled a new animation frame.\n  let deadline;\n  if(native63){\n   const ms=entrance.effect?.getTiming().duration;\n   if(Number.isFinite(ms))deadline=setTimeout(()=>{\n    if(warming.get(card)!==token||!card.isConnected||busy||reduced())return;\n    if(entrance.playState==='running')entrance.finish();\n    prime();\n   },ms+8);\n  }\n  entrance.finished.then(()=>{clearTimeout(deadline);prime()},()=>clearTimeout(deadline));\n"
   ],
   [
-   8716,
-   8717,
-   ""
+   9385,
+   9386,
+   "  if(!e.isPrimary||e.button!==0||busy||reduced())return;\n  if(native63)Space44.warm(thumbnail);\n  else Space44.imprint(thumbnail);\n"
   ]
  ]
 }
