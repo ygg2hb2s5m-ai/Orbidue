@@ -1,66 +1,25 @@
 {
  "Orbidue.js": [
   [
-   8683,
-   8684,
-   "      lift:clock.lift,sweep:clock.sweep,card:bounds63(card),stage:stageBounds69(slot.area)}).catch(()=>{});\n"
+   6540,
+   6541,
+   " const clock=()=>{\n  const now=new Date(),node=document.getElementById('clock50');\n  const value=uiDigits27(shelf==='demo'?demoSeed63.time:now.getHours()+':'+zero(now.getMinutes()));\n  if(node.textContent!==value)node.textContent=value;\n }\n"
   ],
   [
-   8783,
-   8783,
-   "  if(card.closest('.del67-preview[data-imprinted]')&&slot.primed===origin(slot))return;\n"
+   9405,
+   9409,
+   "  // Do not make WebKit replace the table card while Metal is still\n  // waiting for its first drawable. Bound this wait on the original clock,\n  // leaving time to lay out the successor even if the reply never comes.\n  function prepareUI(){\n   const elapsed=performance.now()-start;\n   if(handedOff||finished||elapsed>=release-155)return;\n   if(plan.native&&canvas.dataset.engine==='pending'&&elapsed<release-280){\n    primeUI=setTimeout(prepareUI,Math.min(32,release-280-elapsed));\n    return;\n"
   ],
   [
-   8963,
-   8964,
-   "  if(s.clock.gravity&&!g.drift&&t<.52){\n"
+   9410,
+   9411,
+   "   try{stageNext62(plan.prepared,stage,veil,start,release)}\n   catch{plan.prepared.stale=true}\n  }\n  if(plan.prepared)primeUI=setTimeout(prepareUI,Math.max(0,\n   (s.family&&!plan.native?95:s.clock.travel+16)-setup));\n"
   ],
   [
-   9217,
-   9217,
-   "// Keep the exact same rounding and upper-screen crop at warm and play.\nfunction stageBounds69(area){\n const scale=isDuo?duoScale||1:1;\n return [area.left*scale/innerWidth,area.top*scale/innerHeight,\n  area.width*scale/innerWidth,area.height*scale/innerHeight];\n}\n"
-  ],
-  [
-   9242,
-   9245,
-   " const bounds=stageBounds69(area);\n"
-  ],
-  [
-   9545,
-   9545,
-   "// An immediate restore changes only the current detail. Build it from the\n// committed projection, never from stale HTML. Other routes, an intervening\n// edit, a change of pose or a missing successor use the normal full render.\nfunction restoreDetail69(saved){\n if(duoPose==='regular'||saved.pose!==duoPose||!saved.successor?.isConnected||\n    saved.tab!=='deck'||phone.dataset.tab!=='deck'||saved.day!==today||\n    saved.lang!==activeLanguage59()||saved.deck!==scope37()||duoQueued)return false;\n const list=filtered();\n if(list[saved.slot]!==saved.t)return false;\n const body=document.createElement('template');\n body.innerHTML=reading39(()=>detail(saved.t,list));\n const face=body.content.querySelector('.dc-ticket');\n if(!face||face.dataset.id!==saved.t.id)return false;\n iconsWithin61(body.content);\n watchRows61?.disconnect();watchRows61=null;\n stopLive();\n phone.dataset.page=phone.dataset.route='detail';\n mood(saved.t.paint);\n view.replaceChildren(body.content);\n if(isDuo){\n  detail54();syncRight54();\n  for(const b of view.querySelectorAll('button[aria-label]'))if(!b.title)b.title=b.getAttribute('aria-label');\n }\n // Keep the navigation lens and the outer device frame mounted. Only\n // the restored view needs fitting, including its top card on the table.\n fitLocalization46(view);fitReadouts26(view);\n if(duoPose==='table')fitReadouts26(duoSide);\n playLive(face);\n return true;\n}\n"
-  ],
-  [
-   9570,
-   9571,
-   " try{reused=restoreRail63(saved)||restoreDetail69(saved)}catch(error){console.warn('Rebuilding restored timeline',error)}\n"
-  ],
-  [
-   9773,
-   9773,
-   "   // Move the blurred tool rail to its new geometry under the opaque veil.\n   // It stays inert until the ledger update passes all consistency checks.\n   if(isDuo)syncRight54();\n"
-  ],
-  [
-   9944,
-   9945,
-   "  if(prepared.mounted){\n   saved.prelaid=true;saved.landing=prepared.landing;\n   saved.successor=prepared.mounted;saved.pose=prepared.pose;\n   saved.day=prepared.today;saved.lang=prepared.lang;\n  }\n"
-  ],
-  [
-   12794,
-   12795,
-   "  const stagedDeck=busy&&!regular&&!table&&data.tab==='deck'&&phone.hasAttribute('data-prepaint');\n  if(selected&&!stagedDeck){\n"
+   9844,
+   9846,
+   "  // A fully opaque occluder lets WebKit postpone rasterizing the\n  // successor until its first visible frame. Keep one alpha step open\n  // after the native lift, without starting the reveal any earlier.\n  const prime=native63&&performance.now()>=start+95;\n  const fade=veil.animate([{opacity:prime?.996:1},{opacity:0}],{\n   duration,delay:Math.max(0,start+release-55-performance.now()),fill:prime?'both':'forwards',easing:'cubic-bezier(.19,.69,.36,1)'\n"
   ]
  ],
- "Stellar55.js": [
-  [
-   1391,
-   1392,
-   "  // The iOS bridge uses Metal or its 2D emergency fallback. Compiling\n  // the separate WebGL dust program here competes with the live material.\n  const bridge=location.protocol==='file:'&&window.webkit?.messageHandlers?.dust63;\n  if(!bridge&&!paused()&&!warming){\n"
-  ],
-  [
-   1393,
-   1394,
-   "   idle(()=>{\n    warming=false;\n    if(node.isConnected&&!paused()&&!frozen&&nowMs()>=holdUntil63&&\n       !device?.querySelector('.del67-stage'))Micro55.warm();\n   });\n"
-  ]
- ]
+ "Stellar55.js": []
 }

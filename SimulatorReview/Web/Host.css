@@ -241,3 +241,15 @@ html[data-app=Duo] .duo-canvas { touch-action:manipulation }
 #duefold-orbit #dc-phone:not([data-pose=table])[data-dissolving]::before {
  transition:none;
 }
+
+/* While the opaque sky owns the screen, keep the ledger on a separate
+   compositing plane. A changing card behind the navigation chrome must
+   not trigger an extra 22px backdrop capture on the reveal frame.
+   Keep the existing tinted glass fill, lens, outline and shadow. */
+#duefold-orbit #dc-phone:has(>.del67-stage) :is(#dc-tabs.orb-nav,#duo-tools,button.dc-ticket .oo-next) {
+ -webkit-backdrop-filter:none!important;
+ backdrop-filter:none!important;
+}
+#duefold-orbit #dc-phone:has(>.del67-stage) #dc-content {
+ will-change:transform;
+}

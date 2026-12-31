@@ -54,6 +54,7 @@ private protocol DissolvePass: AnyObject {
 private struct ParticleBuffers63 {
     let seeds: MTLBuffer
     let guides: [MTLBuffer]
+    let earliestBirth: Float
 
     init?(_ gpu: ParticlePipeline, _ data: Data) {
         let count = data.count / 80
@@ -67,6 +68,12 @@ private struct ParticleBuffers63 {
             guard let buffer = gpu.device.makeBuffer(length: count * 128, options: .storageModePrivate) else { return nil }
             output.append(buffer)
         }
+        // Seed63.clock.x is the earliest possible sample in a carrier.
+        // Preserve the original blend order, even for simultaneous births.
+        let floats = input.contents().assumingMemoryBound(to: Float.self)
+        var first = Float.greatestFiniteMagnitude
+        for i in 0..<count { first = min(first, floats[i * 20 + 12]) }
+        earliestBirth = first
         seeds = input
         guides = output
     }
@@ -159,6 +166,7 @@ private final class MetalPass: DissolvePass {
         }
         return activePlate
     }
+    private let earliestBirth: Float
     private let seeds: MTLBuffer
     private let guides: [MTLBuffer]
     private var slot = 0
@@ -172,6 +180,7 @@ private final class MetalPass: DissolvePass {
         guard count > 0, count <= 2100, lanes > 0, lanes <= 48, count*lanes <= 100000,
               upload.count == count * 80,
               let buffers = ready ?? ParticleBuffers63(gpu, upload) else { return nil }
+        earliestBirth = buffers.earliestBirth
         seeds = buffers.seeds
         guides = buffers.guides
         pipeline = gpu
@@ -187,6 +196,9 @@ private final class MetalPass: DissolvePass {
     func submit(_ ms: Double) {
         let thread = Thread.current
         let end = epoch + Double(params[12]) / 1000
+        // Before the snapshot arrives WebKit owns the lift. A transparent
+        // CAMetalLayer has nothing to present until the first particle.
+        if Float(ms) < earliestBirth && currentPlate() == nil { return }
         guard !thread.isCancelled, inflight.wait(timeout: .now()) == .success else { return }
         autoreleasepool {
             var queued = false
@@ -196,18 +208,21 @@ private final class MetalPass: DissolvePass {
             let acquired = CACurrentMediaTime()
             // A blocked drawable request may outlive a pose switch or undo.
             guard !thread.isCancelled, acquired < end,
-                  let cmd = pipeline.queue.makeCommandBuffer(),
-                  let encoder = cmd.makeComputeCommandEncoder() else { return }
+                  let cmd = pipeline.queue.makeCommandBuffer() else { return }
             let guide = guides[slot]
             params[28] = Float(max(ms, (acquired - epoch)*1000))
-            encoder.setComputePipelineState(pipeline.motion)
-            encoder.setBuffer(seeds, offset: 0, index: 0)
-            encoder.setBuffer(guide, offset: 0, index: 1)
-            params.withUnsafeBytes { encoder.setBytes($0.baseAddress!, length: $0.count, index: 2) }
-            let width = pipeline.motion.threadExecutionWidth
-            encoder.dispatchThreadgroups(MTLSize(width: (count+width-1)/width, height: 1, depth: 1),
-                                         threadsPerThreadgroup: MTLSize(width: width, height: 1, depth: 1))
-            encoder.endEncoding()
+            let hasDust = params[28] >= earliestBirth
+            if hasDust {
+                guard let encoder = cmd.makeComputeCommandEncoder() else { return }
+                encoder.setComputePipelineState(pipeline.motion)
+                encoder.setBuffer(seeds, offset: 0, index: 0)
+                encoder.setBuffer(guide, offset: 0, index: 1)
+                params.withUnsafeBytes { encoder.setBytes($0.baseAddress!, length: $0.count, index: 2) }
+                let width = pipeline.motion.threadExecutionWidth
+                encoder.dispatchThreadgroups(MTLSize(width: (count+width-1)/width, height: 1, depth: 1),
+                                             threadsPerThreadgroup: MTLSize(width: width, height: 1, depth: 1))
+                encoder.endEncoding()
+            }
             let desc = MTLRenderPassDescriptor()
             desc.colorAttachments[0].texture = drawable.texture
             desc.colorAttachments[0].loadAction = .clear
@@ -226,15 +241,18 @@ private final class MetalPass: DissolvePass {
                 render.setFragmentTexture(plate.mask, index: 1)
                 render.drawPrimitives(type:.triangleStrip, vertexStart:0, vertexCount:4)
             }
-            render.setRenderPipelineState(pipeline.light)
-            render.setVertexBuffer(guide, offset: 0, index: 1)
-            params.withUnsafeBytes { render.setVertexBytes($0.baseAddress!, length: $0.count, index: 2) }
-            render.drawPrimitives(type: .point, vertexStart: 0, vertexCount: count*lanes)
+            if hasDust {
+                render.setRenderPipelineState(pipeline.light)
+                render.setVertexBuffer(guide, offset: 0, index: 1)
+                params.withUnsafeBytes { render.setVertexBytes($0.baseAddress!, length: $0.count, index: 2) }
+                render.drawPrimitives(type: .point, vertexStart: 0, vertexCount: count*lanes)
+            }
             render.endEncoding()
             #if DEBUG && targetEnvironment(simulator)
             let reportID = generation
             let encodedFace = plate != nil && params[28] < params[10]
             let animationStart = epoch
+            let encodedAt = CACurrentMediaTime()
             observe63(drawable) { stamp in
                 DispatchQueue.main.async {
                     guard Dissolve63.reportGeneration == reportID else { return }
@@ -255,11 +273,19 @@ private final class MetalPass: DissolvePass {
                 #if DEBUG && targetEnvironment(simulator)
                 let stamp = CACurrentMediaTime(), success = command.status == .completed
                 let gpuMs = (command.gpuEndTime - command.gpuStartTime)*1000
+                let gpuStart = command.gpuStartTime
                 DispatchQueue.main.async {
                     guard Dissolve63.reportGeneration == reportID else { return }
                     if success {
                         if encodedFace { Dissolve63.plateDraws += 1 }
-                        if Dissolve63.completed.isEmpty { Dissolve63.firstMetalMs = (stamp-animationStart)*1000 }
+                        if Dissolve63.completed.isEmpty {
+                            Dissolve63.firstMetalMs = (stamp-animationStart)*1000
+                            Dissolve63.firstRequestMs = (requested-animationStart)*1000
+                            Dissolve63.firstEncodeMs = (encodedAt-animationStart)*1000
+                            if gpuStart.isFinite && gpuStart >= animationStart && gpuStart <= stamp {
+                                Dissolve63.firstGPUStartMs = (gpuStart-animationStart)*1000
+                            }
+                        }
                         Dissolve63.completed.append(stamp)
                         Dissolve63.drawableMs.append((acquired - requested)*1000)
                         if gpuMs.isFinite && gpuMs > 0 { Dissolve63.gpuMs.append(gpuMs) }
@@ -344,6 +370,7 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
     static var cardPreparation = "not-started"
     static var streamPrepared = false, fusedCard = false
     static var plateDraws = 0, firstMetalMs = 0.0
+    static var firstRequestMs = 0.0, firstEncodeMs = 0.0, firstGPUStartMs = 0.0
     static var preallocated = false, firstFaceMs = 0.0
     static func metrics() -> [String: Any] {
         func stats(_ samples: [Double]) -> [String: Any] {
@@ -353,6 +380,7 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
                     "fps": gaps.isEmpty ? 0 : 1000*Double(gaps.count)/gaps.reduce(0,+)]
         }
         return ["device":deviceName, "streamPrepared":streamPrepared, "coreAnimationCard":nativeFace, "fusedCard":fusedCard,
+                "firstRequestMs":firstRequestMs, "firstEncodeMs":firstEncodeMs, "firstGPUStartMs":firstGPUStartMs,
                 "preparedSurface":preallocated, "faceReadyMs":firstFaceMs,
                 "fusedFrames":plateDraws, "firstMetalMs":firstMetalMs, "cardPreparation":cardPreparation, "errors": errors,
                 "drawableWaitMs":drawableMs, "gpuExecutionMs":gpuMs,
@@ -558,6 +586,9 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
         Self.fusedCard = false
         Self.plateDraws = 0
         Self.firstMetalMs = 0
+        Self.firstRequestMs = 0
+        Self.firstEncodeMs = 0
+        Self.firstGPUStartMs = 0
         Self.firstFaceMs = 0
         Self.preallocated = readySurface != nil && pass.layer === readySurface?.layer
         Self.cardPreparation = warming == token ? "preparing" : "no-matching-preview"
