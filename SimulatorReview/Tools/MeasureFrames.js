@@ -3,7 +3,7 @@
 (()=> {
   'use strict';
   const {pose,cover} = window.orbidueMeasure;
-  const out = {pose,cover,ok:false};
+  let out = {pose,cover,ok:false};
   let finished=false;
   function finish(error){
     if(finished)return;
@@ -122,7 +122,7 @@
     expect(items().length===2,'Draft mutated the ledger');
     checks.push('trial-once-monthly');
   }
-  async function run(){
+  async function run(repeated=false){
     await after(()=>window.orbidueHost?.readiness()?.pose===pose,'layout '+pose);
     await wait(1450);
     expect(!document.hidden,'WKWebView not in foreground');
@@ -258,9 +258,16 @@
     out.nativeMode=surface?.dataset?.engine;
     if(out.engine==='pending')out.engine=out.nativeMode;
     await wait(160);
+    if(!repeated){
+      // Preserve the cold sample exactly as recorded. Repeat on the
+      // restored entry without relaunching WebKit or changing the seed.
+      window.webkit.messageHandlers.frameReport.postMessage({...out,ok:true,phase:'first'});
+      out={pose,cover,ok:false,phase:'repeat'};
+      return run(true);
+    }
     if(cover==='hole')await checkNavigation();
     finish();
   }
-  setTimeout(()=>finish('Timeout waiting for Simulator'),30000);
-  try{seed();addEventListener('load',()=>run().catch(finish),{once:true})}catch(e){finish(e)}
+  setTimeout(()=>finish('Timeout waiting for Simulator'),50000);
+  try{seed();addEventListener('load',()=>run(false).catch(finish),{once:true})}catch(e){finish(e)}
 })();

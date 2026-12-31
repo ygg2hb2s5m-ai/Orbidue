@@ -280,6 +280,7 @@ private enum TransferFixture {
 /// Keep the probe separate from the app's shared website data and document bridge.
 @MainActor private final class FrameReport: NSObject, WKScriptMessageHandler {
     private let report: URL
+    private var firstDeletion: [String: Any]?
 
     private init(pose: String, cover: String) {
         report = URL.documentsDirectory.appendingPathComponent("frames-\(pose)-\(cover).json")
@@ -317,7 +318,22 @@ private enum TransferFixture {
         guard message.frameInfo.isMainFrame, let result = message.body as? [String: Any] else { return }
         var report = result
         report["metal"] = Dissolve63.metrics()
-        write(report)
+        if result["phase"] as? String == "first" {
+            firstDeletion = report
+            return
+        }
+        // Keep top-level fields comparable to a single cold launch. The
+        // second measurement is retained in full, including slow frames.
+        if var first = firstDeletion {
+            first["checks"] = report["checks"]
+            first["ok"] = report["ok"]
+            first["error"] = report["error"]
+            first["repeat"] = report
+            firstDeletion = nil
+            write(first)
+        } else {
+            write(report)
+        }
     }
 }
 #endif

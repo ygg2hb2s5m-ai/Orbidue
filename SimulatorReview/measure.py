@@ -51,8 +51,12 @@ for pose in poses:
             continue
         data=json.loads(path.read_text())
         (dest/path.name).write_bytes(path.read_bytes())
-        print('FRAMES',json.dumps({k:v for k,v in data.items() if k not in ['intervalsMs','metal']},sort_keys=True))
-        print('METAL',json.dumps({k:({a:b for a,b in v.items() if a!='intervalsMs'} if isinstance(v,dict) else v) for k,v in data.get('metal',{}).items()}))
+        repeated=data.get('repeat',{})
+        for record in [data, repeated]:
+            print('FRAMES',json.dumps({k:v for k,v in record.items() if k not in ['intervalsMs','metal','repeat']},sort_keys=True))
+            print('METAL',json.dumps({k:({a:b for a,b in v.items() if a!='intervalsMs'} if isinstance(v,dict) else v) for k,v in record.get('metal',{}).items() if not isinstance(v,list)}))
+        if not repeated.get('ok') or (repeated.get('pose'),repeated.get('cover'))!=(pose,cover):
+            errors.append((pose,cover,'Repeat failed',repeated.get('error')))
         if not data.get('ok') or (data['pose'],data['cover'])!=(pose,cover):
             errors.append((pose,cover,data.get('error')))
         elif cover=='hole' and len(data.get('checks',[]))!=13:
@@ -82,13 +86,18 @@ with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as summary:
     print('\n## Native render path and restore\n',file=summary)
     print('FPS / P95 interval in milliseconds. Presentation uses drawable.presentedTime if available. Completed uses command buffer callbacks only. Restore measures synchronous work through the first restored ledger state. Results are from a virtual device.\n', file=summary)
     print('| Layout | Cover | Renderer | Samples | Presented | Completed | Simulator CPU commits | Restore ms |\n|---|---|---|---:|---:|---:|---:|---:|',file=summary)
-    for row in reports:
+    for row in reports + [r['repeat'] for r in reports if 'repeat' in r]:
         metal = row.get('metal',{})
-        print('|',row['pose'],'|',row['cover'],'|',row.get('nativeMode'),'|',row.get('samples'),'|',intervals(metal.get('presented',{})),'|',intervals(metal.get('completed',{})),'|',intervals(metal.get('simulatorCommits',{})),'|',row.get('restoreMs'),'|', file=summary)
+        print('|',row['pose'],row.get('phase',''),'|',row['cover'],'|',row.get('nativeMode'),'|',row.get('samples'),'|',intervals(metal.get('presented',{})),'|',intervals(metal.get('completed',{})),'|',intervals(metal.get('simulatorCommits',{})),'|',row.get('restoreMs'),'|', file=summary)
         mode=row.get('nativeMode','')
         metric='simulatorCommits' if mode.startswith('sim-cpu') else 'completed'
         if not mode.startswith(('metal','sim-cpu')) or metal.get('errors') or metal.get(metric,{}).get('frames',0)<4:
             errors.append((row['pose'],row['cover'],'Native renderer did not complete the draw'))
+    print('\n### Repeat in the same process after Undo\n', file=summary)
+    print('| Layout | Cover | Cold WK callbacks/s | Repeat WK callbacks/s | Cold max ms | Repeat max ms | Cold next ms | Repeat next ms |\n|---|---|---:|---:|---:|---:|---:|---:|',file=summary)
+    for row in reports:
+        again=row.get('repeat', {})
+        print('|',row['pose'],'|',row['cover'],'|',row['fps'],'|',again.get('fps'),'|',row['maxMs'],'|',again.get('maxMs'),'|',row['nextMs'],'|',again.get('nextMs'),'|',file=summary)
     # A successful particle pass alone can conceal an always-disabled
     # card layer. Require one successful handoff per layout on this host.
     for layout in poses:
