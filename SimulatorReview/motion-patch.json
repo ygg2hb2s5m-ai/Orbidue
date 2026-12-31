@@ -1,56 +1,31 @@
 {
  "Orbidue.js": [
   [
-   8670,
-   8670,
-   "    // Lock the already-rendered preview before either consumer samples it.\n    // Its lifetime is the decision sheet, never the real ledger card.\n    card.closest('.del67-preview')?.setAttribute('data-imprinted','');\n"
+   9449,
+   9449,
+   "  // Hold the last visible frame for the decision, never start up another\n  // full moon or accretion shader behind an incoming snapshot. Copy only\n  // the optical canvas: text and amounts remain native-resolution DOM.\n  const source=activeCard54();\n  const art=thumbnail.querySelector('orbidue-cover');\n  const pixels=source?.querySelector('orbidue-cover canvas.orb54-body');\n  if(art&&pixels?.width>1&&pixels.height>1&&source.dataset.paint===thumbnail.dataset.paint){\n   try{\n    const plate=document.createElement('canvas');\n    plate.width=pixels.width;plate.height=pixels.height;\n    plate.className='orb54-body';\n    plate.style.objectPosition=pixels.style.objectPosition;\n    const surface=plate.getContext('2d',{alpha:false});\n    surface.drawImage(pixels,0,0);\n    art.append(plate);\n    thumbnail.closest('.del67-preview').setAttribute('data-imprinted','');\n   }catch{ /* Context loss leaves the original full-resolution material. */ }\n  }\n"
   ],
   [
-   8758,
-   8759,
-   "  const {canvas,ctx}=native?{canvas:idle,ctx:{}}:Micro55.surface(area.width,area.height,ratio);\n"
+   9462,
+   9463,
+   " iconsWithin61(sheet);\n"
   ],
   [
-   9228,
-   9229,
-   "  // Native success never needs a full-resolution WebKit backing store.\n  // Allocate it only on a rejected bridge request, not on every warm-up.\n  plan.ctx=canvas.getContext('2d',{alpha:true});\n  if(plan.ctx&&!s.dust)Space44.allocate(plan.ctx,s);\n"
-  ],
-  [
-   9247,
-   9248,
-   "  if(typeof mode==='string'&&(mode.endsWith('-ca')||mode==='metal-fused')&&stage.isConnected){\n"
-  ],
-  [
-   9253,
-   9254,
-   " const {canvas,s,reveal}=plan;\n let ctx=plan.ctx;\n"
-  ],
-  [
-   9314,
-   9315,
-   "  if(!plan.native&&!renderJob&&(!primed||ms!==12)){\n   if(plan.ctx&&ctx!==plan.ctx)ctx=plan.ctx;\n   if(plan.ctx)Space44.draw(ctx,s,ms);\n  }\n"
-  ],
-  [
-   9584,
-   9585,
-   " // A full-screen decision already covers its source. Do not evict\n // the entire detail surface from WebKit's layer tree just for the lift.\n if(source&&s.family)source.style.visibility='hidden';\n"
-  ],
-  [
-   10028,
-   10029,
-   "  if(source?.style.visibility==='hidden')source.style.visibility='';\n"
+   9466,
+   9468,
+   "  if(native63){\n   // On a busy web process the button may be pressed before the sheet's\n   // finished promise. A moving miniature has a different table crop key.\n   // Settle it first so the warm and the click use the exact same bounds.\n   if(entrance?.playState==='running')entrance.finish();\n   Space44.warm(thumbnail);\n  }else Space44.imprint(thumbnail);\n"
   ]
  ],
  "Stellar55.js": [
   [
-   1258,
-   1258,
-   " // The seeded material, the DOM face and the native snapshot must agree.\n // Keep the last real surface in place (including its parallax), and do\n // not submit extra moon slices while the decision sheet is waiting.\n if(lead.node.closest('.del67-preview[data-imprinted]')){\n  mode='imprinted';lastTime=0;return;\n }\n"
+   1276,
+   1276,
+   "   // When the source was scrolled out of view, generate exactly one\n   // full-detail frame. Wake-up on Cancel is driven by the normal sync.\n   if(lead.priority===8){\n    lead.node.closest('.del67-preview')?.setAttribute('data-imprinted','');\n    mode='imprinted';lastTime=0;return;\n   }\n"
   ],
   [
-   1330,
    1331,
-   " if(priority>1&&!node.closest('.del67-preview[data-imprinted]')&&!paused()&&!frozen&&!device?.querySelector('.del67-stage[data-afterglow]')&&nowMs()>holdUntil63&&nowMs()>scrollUntil&&!node.closest('[inert]'))Deep55.prepare?.(key);\n"
+   1332,
+   " if(!img||clips.has(node)||node.closest('.del67-stage,.del67-preview[data-imprinted]'))return;\n"
   ]
  ]
 }

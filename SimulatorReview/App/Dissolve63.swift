@@ -4,7 +4,9 @@ import Metal
 import QuartzCore
 
 // One immutable upload per confirmed edit. No WebKit calls from the draw loop.
-private final class ParticlePipeline {
+// Immutable after initialization. Metal permits a queue and immutable
+// pipeline state to be used from independent encoding threads.
+private final class ParticlePipeline: @unchecked Sendable {
     let device: MTLDevice
     let queue: MTLCommandQueue
     let motion: MTLComputePipelineState
@@ -109,7 +111,25 @@ private final class MetalPass: DissolvePass {
     let surface = CAMetalLayer()
     let pipeline: ParticlePipeline
     private let inflight = DispatchSemaphore(value: 3)
-    var plate: Face68? // Installed once before the particle thread starts.
+    // A snapshot that raced a tap may finish during the lift. Publish an
+    // immutable pair exactly once. The worker never blocks on the UI thread
+    // and takes a strong local reference for the entire command buffer.
+    private let plateLock = NSLock()
+    private var pendingPlate: Face68?
+    private var activePlate: Face68? // Particle clock only.
+    func offer(_ face: Face68) {
+        plateLock.lock()
+        pendingPlate = face
+        plateLock.unlock()
+    }
+    private func currentPlate() -> Face68? {
+        if activePlate == nil && plateLock.try() {
+            activePlate = pendingPlate
+            pendingPlate = nil
+            plateLock.unlock()
+        }
+        return activePlate
+    }
     private let seeds: MTLBuffer
     private let guides: [MTLBuffer]
     private var slot = 0
@@ -170,7 +190,8 @@ private final class MetalPass: DissolvePass {
             guard let render = cmd.makeRenderCommandEncoder(descriptor: desc) else { return }
             // No second blend surface, CA mask offscreen pass or per-frame
             // bridge round trip. Both primitives use this frame's clock.
-            if let plate, params[28] < params[10] {
+            let plate = params[28] < params[10] ? currentPlate() : nil
+            if let plate {
                 render.setRenderPipelineState(plate.pipeline)
                 var radius = plate.radius
                 params.withUnsafeBytes { render.setVertexBytes($0.baseAddress!, length: $0.count, index: 2) }
@@ -225,7 +246,9 @@ private final class MetalPass: DissolvePass {
 // Keep the particle clock off WebKit's UI thread. The display callback
 // encodes one frame directly, with no FIFO of missed vsync requests. Only
 // the owner creates, attaches and removes layers, all on the main thread.
-private final class ParticleClock63: NSObject {
+// Single-use run loop transferred to its dedicated Thread. Cancellation
+// uses Thread.cancel(); all mutable drawing state stays on that thread.
+private final class ParticleClock63: NSObject, @unchecked Sendable {
     private let pass: MetalPass
     private let epoch: Double
     private let end: Double
@@ -319,7 +342,8 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
         controller.addScriptMessageHandler(self, contentWorld: .page, name: "dust63")
         #endif
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let prepared = ParticlePipeline(device)
+            // Resolve the system device on the encoding side of the boundary.
+            let prepared = MTLCreateSystemDefaultDevice().flatMap { ParticlePipeline($0) }
             DispatchQueue.main.async { [weak self] in self?.pipeline = prepared }
         }
     }
@@ -447,10 +471,13 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
         parent.insertSubview(container, aboveSubview: web)
         host = container
         let radius = body["radius"] as? Double ?? 18
-        if let metal = pass as? MetalPass, let plate = metal.pipeline.plate, warming == token,
-           let photo = photoTexture, let mask = maskTexture {
-            metal.plate = Face68(pipeline:plate,image:photo,mask:mask,radius:Float(radius))
+        func offerFace() -> Bool {
+            guard let metal = pass as? MetalPass, let plate = metal.pipeline.plate, self.warming == token,
+                  let photo = self.photoTexture, let mask = self.maskTexture else { return false }
+            metal.offer(Face68(pipeline:plate,image:photo,mask:mask,radius:Float(radius)))
+            return true
         }
+        let merged = offerFace()
         epoch = CACurrentMediaTime() - raw[28]/1000
         duration = raw[12]
         #if DEBUG && targetEnvironment(simulator)
@@ -494,7 +521,7 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
             display = link
             pass.submit(raw[28])
         }
-        if (pass as? MetalPass)?.plate != nil {
+        if merged {
             clearWarm()
             #if DEBUG && targetEnvironment(simulator)
             Self.fusedCard = true
@@ -516,6 +543,15 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
                 return
             }
             let remaining = cutoff - CACurrentMediaTime()
+            if remaining > 0 && offerFace() {
+                self.clearWarm()
+                #if DEBUG && targetEnvironment(simulator)
+                Self.fusedCard = true
+                Self.cardPreparation = "joined-lift"
+                #endif
+                replyHandler("metal-fused", nil)
+                return
+            }
             // A delayed main-thread callback can miss the poll deadline
             // even when both textures were ready during the lift.
             if let image = self.snapshot, let mask = self.atlas,
@@ -528,9 +564,9 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
                 #endif
                 replyHandler(engine + "-ca", nil)
             } else if remaining > 0 {
-                // The user confirmed before the immutable pair was ready.
-                // Finish on CA rather than mutating in-flight Metal bindings.
-                if let grid = self.releaseGrid {
+                // Start CA backup only if the texture pair is still missing
+                // near the end of the lift. Let it share the original clock.
+                if remaining < 0.085, let grid = self.releaseGrid {
                     self.releaseGrid = nil
                     DispatchQueue.global(qos:.userInitiated).async { [weak self] in
                         self?.buildCAAtlas(grid, lift:raw[8], sweep:raw[10], token:token)
@@ -550,7 +586,7 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
         attachIfReady()
     }
 
-    private func buildCAAtlas(_ bytes:Data, lift:Double, sweep:Double, token:String) {
+    nonisolated private func buildCAAtlas(_ bytes:Data, lift:Double, sweep:Double, token:String) {
         var alpha = Data(count: 1808*1088*4)
         alpha.withUnsafeMutableBytes { target in
             bytes.withUnsafeBytes { grid in
