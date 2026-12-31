@@ -12,7 +12,8 @@ jobs:
         # A targeted recovery uses one warm simulator for both Files tests.
         lane: ${{ fromJSON(contains(github.event.head_commit.message, '[wide-files]') && '["wide-files"]' || '["regular","table","portrait"]') }}
     name: Orbidue 1.0.0 · ${{ matrix.lane }} · ARM64
-    runs-on: macos-26
+    # Test a second supported WebKit runtime if the iOS 26 runner pool stalls.
+    runs-on: ${{ contains(github.event.head_commit.message, '[ios18]') && 'macos-15' || 'macos-26' }}
     timeout-minutes: 31
     defaults:
       run:
@@ -23,6 +24,12 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Use the preinstalled iOS 18 SDK on the compatibility lane
+        if: contains(github.event.head_commit.message, '[ios18]')
+        run: |
+          developer="/Applications/Xcode_16.4.app/Contents/Developer"
+          test -d "$developer"
+          echo "DEVELOPER_DIR=$developer" >>"$GITHUB_ENV"
       - name: Verify the production web bundle and the ARM64 host
         run: |
           mkdir -p captures
@@ -56,10 +63,12 @@ jobs:
               if not match:
                   continue
               version = tuple(map(int, match[1].split("-")))
+              if 'Xcode_16.4' in os.getenv("DEVELOPER_DIR","") and version[0] != 18:
+                  continue
               for phone in phones:
                   name = phone["name"]
                   if name.startswith("iPhone") and phone.get("isAvailable", True):
-                      choices.append((version, name in ["iPhone 16e", "iPhone 17e", "iPhone SE (3rd generation)"], name, phone["udid"]))
+                      choices.append((version, name in ["iPhone 16e", "iPhone 17e", "iPhone 16"], name, phone["udid"]))
           if not choices:
               raise SystemExit("No available iPhone simulator for the selected Xcode")
           version, _, name, udid = max(choices)
