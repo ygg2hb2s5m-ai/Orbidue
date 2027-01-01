@@ -243,14 +243,15 @@ html[data-app=Duo] .duo-canvas { touch-action:manipulation }
  transition:none;
 }
 
-/* Keep the same backing planes through release, undo and rebound.
+/* Prepare the two panes during confirmation, before the first Metal frame.
+   Keep the same backing planes through release, undo and rebound.
    Dropping these when the dust ends would recapture a 22px blurred
    backdrop at the same time as a restore. Preserve the lens and tint. */
 #duefold-orbit #dc-phone:has(>.del67-stage,#dc-notice.del67-toast:not([hidden])) :is(#dc-tabs.orb-nav,#duo-tools,button.dc-ticket .oo-next) {
  -webkit-backdrop-filter:none!important;
  backdrop-filter:none!important;
 }
-#duefold-orbit #dc-phone:has(>.del67-stage,#dc-notice.del67-toast:not([hidden])) #dc-content {
+#duefold-orbit #dc-phone:has(#dc-layers[data-delete],>.del67-stage,#dc-notice.del67-toast:not([hidden])) #dc-content {
  will-change:transform;
 }
 
@@ -262,7 +263,7 @@ html[data-app=Duo] .duo-canvas { touch-action:manipulation }
 
 /* A restored timeline and its live ticket are independent raster surfaces.
    The lower scroll area can stay put when the upper sky starts to move. */
-#duefold-orbit #dc-phone[data-pose=table]:has(>.del67-stage,#dc-notice.del67-toast:not([hidden])) :is(#duo-side.r54-face,#dc-view) {
+#duefold-orbit #dc-phone[data-pose=table]:has(#dc-layers[data-delete],>.del67-stage,#dc-notice.del67-toast:not([hidden])) :is(#duo-side.r54-face,#dc-view) {
  will-change:transform
 }
 
@@ -271,6 +272,6 @@ html[data-app=Duo] .duo-canvas { touch-action:manipulation }
 #dc-phone .dr-cell[data-incoming70] {
  box-shadow:0 0 0 2px var(--dc-canvas),0 0 0 3.5px var(--dr-tint)
 }
-#duefold-orbit #dc-phone[data-pose=regular]:has(>.del67-stage,#dc-notice.del67-toast:not([hidden])) :is(#duo-side,#dc-view) {
+#duefold-orbit #dc-phone[data-pose=regular]:has(#dc-layers[data-delete],>.del67-stage,#dc-notice.del67-toast:not([hidden])) :is(#duo-side,#dc-view) {
  will-change:transform
 }

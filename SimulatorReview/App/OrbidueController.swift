@@ -285,6 +285,7 @@ private enum TransferFixture {
 @MainActor private final class FrameReport: NSObject, WKScriptMessageHandler {
     private let report: URL
     private var firstDeletion: [String: Any]?
+    private var repeatMetrics: [String: Any]?
 
     private init(pose: String, cover: String) {
         report = URL.documentsDirectory.appendingPathComponent("frames-\(pose)-\(cover).json")
@@ -320,8 +321,15 @@ private enum TransferFixture {
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame, let result = message.body as? [String: Any] else { return }
+        // The interrupt test starts another real Metal pass. Snapshot the
+        // completed repeat first, so its samples cannot be overwritten.
+        if result["checkpoint"] as? String == "beforeInterrupt", firstDeletion != nil {
+            repeatMetrics = Dissolve63.metrics()
+            return
+        }
         var report = result
-        report["metal"] = Dissolve63.metrics()
+        report["metal"] = repeatMetrics ?? Dissolve63.metrics()
+        if repeatMetrics != nil { report["interruptMetal"] = Dissolve63.metrics() }
         if result["phase"] as? String == "first" {
             firstDeletion = report
             return

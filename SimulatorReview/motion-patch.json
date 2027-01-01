@@ -66,19 +66,29 @@
    "   try{stageNext62(plan.prepared,stage,veil,start,release)}\n   catch{plan.prepared.stale=true}\n  }\n  if(plan.prepared)primeUI=setTimeout(prepareUI,Math.max(0,\n   (s.family&&!plan.native?95:s.clock.travel+16)-setup));\n"
   ],
   [
-   9499,
-   9500,
-   " // Do not transform the upper capture rect as the lower controls arrive.\n // Both halves still fade in with the mask on the same timeline.\n const arriving=duoPose==='table'?sheet.querySelector('.del67-decision'):sheet;\n const entrance=mv(arriving,[{transform:'translateY(12px) scale(.98)'},{transform:'none'}],240);\n"
+   9493,
+   9493,
+   "   if(fadeIn?.playState==='running')fadeIn.finish();\n"
+  ],
+  [
+   9498,
+   9501,
+   " const fadeIn=mv(layer.firstElementChild,[{opacity:0},{opacity:1}],180);\n // Do not transform the upper capture rect as the lower controls arrive.\n // Both halves still fade in with the mask on the same timeline.\n const arriving=duoPose==='table'?sheet.querySelector('.del67-decision'):sheet;\n const entrance=mv(arriving,[{transform:'translateY(12px) scale(.98)'},{transform:'none'}],240);\n // The stationary upper face is ready once the 180ms fade finishes.\n // The lower controls can still be moving without changing the crop.\n Space44.warm(thumbnail,duoPose==='table'?fadeIn:entrance);\n"
   ],
   [
    9550,
    9550,
-   "// The carousel belongs to the lower console. Prepare it off-screen on\n// both handoffs, so the upper ticket never enters the lower scroll view.\nfunction prepareConsole70(body){\n const bar=body.querySelector('.dc-backline'),pages=body.querySelector('.orbit-pages');\n if(!bar||!body.querySelector('.dc-ticket'))return false;\n if(pages)bar.append(pages);\n bar.classList.add('del67-back');\n return true;\n}\nfunction mountConsole70(body){\n // Keep identical panels and their painted icons in place. Compare the\n // complete subtree, including action IDs, dates and accessible labels.\n // Different notes, history or single-card layouts can change row count.\n if(view.childNodes.length===body.childNodes.length){\n  const rows=Array.from(body.childNodes);\n  rows.forEach((row,i)=>{\n   const live=view.childNodes[i];\n   if(!live.isEqualNode(row))live.replaceWith(row);\n  });\n }else view.replaceChildren(body);\n}\n"
+   "// Both directions must compare the final button attributes. A label or\n// tool class added after insertion would invalidate otherwise equal panels.\nfunction prepareActions71(root){\n for(const b of root.querySelectorAll('button[aria-label]'))if(!b.title)b.title=b.getAttribute('aria-label');\n for(const b of root.querySelectorAll('.dc-header [data-do=add],.dc-header [data-do=archiveView],.dc-header [data-do=searchDeck],.dc-actions [data-do=edit],.dc-backline [data-do=more]'))b.classList.add('r54-target');\n}\n// The carousel belongs to the lower console. Prepare it off-screen on\n// both handoffs, so the upper ticket never enters the lower scroll view.\nfunction prepareConsole70(body){\n const bar=body.querySelector('.dc-backline'),pages=body.querySelector('.orbit-pages');\n if(!bar||!body.querySelector('.dc-ticket'))return false;\n if(pages)bar.append(pages);\n bar.classList.add('del67-back');\n return true;\n}\nfunction mountConsole70(body){\n // Keep identical panels and their painted icons in place. Compare the\n // complete subtree, including action IDs, dates and accessible labels.\n // Different notes, history or single-card layouts can change row count.\n if(view.childNodes.length===body.childNodes.length){\n  const rows=Array.from(body.childNodes);\n  rows.forEach((row,i)=>{\n   const live=view.childNodes[i];\n   if(!live.isEqualNode(row))live.replaceWith(row);\n  });\n }else view.replaceChildren(body);\n}\n"
   ],
   [
    9563,
    9563,
    " const table=duoPose==='table';\n if(table&&!prepareConsole70(body.content))return false;\n"
+  ],
+  [
+   9564,
+   9564,
+   " if(table)prepareActions71(body.content);\n"
   ],
   [
    9568,
@@ -87,8 +97,13 @@
   ],
   [
    9570,
-   9571,
-   "  if(!table)detail54();\n  syncRight54();\n"
+   9572,
+   "  if(!table)detail54();\n  syncRight54();\n  if(!table)for(const b of view.querySelectorAll('button[aria-label]'))if(!b.title)b.title=b.getAttribute('aria-label');\n"
+  ],
+  [
+   9582,
+   9584,
+   " if(!saved||busy||notice.hidden||layer.firstChild)return false;\n // A stale receipt must not invite a second tap or resurrect a deleted book.\n if(Date.now()>=saved.until||allItems37().some(t=>t.id===saved.t.id)||\n    !library37.books.some(book=>book.id===saved.t.bookId)){\n  clearTimeout(toastTimer);clearTimeout(undoFade42);tabSize42?.disconnect();\n  undo=null;notice.hidden=true;notice.classList.remove('is-leaving','del67-toast','restored70');\n  notice.replaceChildren();\n  return false;\n }\n"
   ],
   [
    9600,
@@ -109,6 +124,11 @@
    9611,
    9612,
    " const motion=mv(card,[{opacity:.4,transform:'translateY(12px) scale(.97)'},{opacity:1,transform:'none'}],rebound);\n // Start the quiet window at the actual animation, after any slow rebuild.\n if(motion)Orbital55.deferScene(rebound,motion);\n"
+  ],
+  [
+   9687,
+   9693,
+   "   if(isDuo)prepareActions71(fragment.content);\n"
   ],
   [
    9698,

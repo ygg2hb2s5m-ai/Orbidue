@@ -146,6 +146,41 @@
     out.nextDelayMs=next>=0?round(arrivals[next]-handoffAt):null;
     out.nextGapMs=next>=0&&next+1<arrivals.length?round(arrivals[next+1]-arrivals[next]):null;
   }
+  // Separate from the full-duration measurements. Hit-test the actual pill
+  // during the last particle phase, while the overlay is still mounted.
+  async function interruptTail(selector){
+    window.webkit.messageHandlers.frameReport.postMessage({checkpoint:'beforeInterrupt'});
+    await wait(450);
+    const remove=await after(()=>action('remove'),'restored delete button');
+    remove.scrollIntoView({block:'center'});
+    await wait(120);
+    remove.click();
+    const confirm=await after(()=>q('.del67-confirm'),'early undo decision');
+    await wait(325);
+    const start=performance.now();
+    confirm.click();
+    const undo=await after(()=>action('undo'),'early undo button');
+    const stage=q('.del67-stage[data-afterglow]');
+    const box=undo.getBoundingClientRect();
+    const hit=document.elementFromPoint(box.left+box.width/2,box.top+box.height/2);
+    const t=performance.now();
+    const test=out.interrupt={inTail:!!stage,hit:!!hit&&undo.contains(hit),tapMs:round(t-start)};
+    expect(test.inTail&&test.hit,'Undo not hittable during afterglow');
+    hit.click();
+    test.syncMs=round(performance.now()-t);
+    expect(!stage.isConnected&&!action('undo')&&!q('#dc-content').inert,'Undo did not release stage');
+    await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+    test.twoFramesMs=round(performance.now()-t);
+    // Cross the old teardown deadline before checking the data again.
+    await wait(Math.max(100,2200-(performance.now()-start)));
+    const restored=items(),face=q(selector);
+    expect(restored.length===2&&restored[0].name==='Alpha'&&restored[1].name==='Bravo'&&
+      face?.dataset.id==='item0'&&face.dataset.paint===cover+'3'&&
+      !q('.del67-stage')&&!q('#dc-phone').hasAttribute('data-dissolving')&&
+      !action('undo')&&action('remove')&&!action('remove').closest('[inert]'),
+      'Stale teardown, duplicate or wrong cover after early undo');
+    test.ok=true;
+  }
   async function run(repeated=false){
     await after(()=>window.orbidueHost?.readiness()?.pose===pose,'layout '+pose);
     await wait(1450);
@@ -307,6 +342,7 @@
       out={pose,cover,ok:false,phase:'repeat'};
       return run(true);
     }
+    await interruptTail(nextSelector);
     if(cover==='hole')await checkNavigation();
     finish();
   }

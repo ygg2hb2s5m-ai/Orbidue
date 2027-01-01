@@ -41,6 +41,50 @@ private final class ParticlePipeline: @unchecked Sendable {
             return nil
         }
     }
+
+    // Even with compiled states, the first command on a cold queue can take
+    // several refreshes to deliver its completion handler. Exercise that
+    // path once offscreen with a neutral 16 × 16 card. No real seed data,
+    // CAMetalLayer drawables, UI handoff, animation clock or trace is used.
+    func primeCardPass(_ done: @escaping @Sendable (Double) -> Void) {
+        guard let plate else { return }
+        let target = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm,
+            width: 16, height: 16, mipmapped: false)
+        target.storageMode = .private
+        target.usage = .renderTarget
+        guard let surface = device.makeTexture(descriptor: target),
+              let image = Face68.texture(device, 1, 1, .bgra8Unorm),
+              let mask = Face68.texture(device, 1, 1, .r8Unorm),
+              let command = queue.makeCommandBuffer() else { return }
+        var white: UInt32 = .max
+        let pixel = MTLRegionMake2D(0, 0, 1, 1)
+        image.replace(region: pixel, mipmapLevel: 0, withBytes: &white, bytesPerRow: 4)
+        mask.replace(region: pixel, mipmapLevel: 0, withBytes: &white, bytesPerRow: 1)
+        let targets = MTLRenderPassDescriptor()
+        targets.colorAttachments[0].texture = surface
+        targets.colorAttachments[0].loadAction = .clear
+        targets.colorAttachments[0].storeAction = .store
+        guard let encoder = command.makeRenderCommandEncoder(descriptor: targets) else { return }
+        // plate68 reads the same nine float4s as the live card.
+        let params: [Float] = [
+            8, 8, 16, 16,    8, 8, 8, 8,       0, 240, 850, 1050,
+            1850, 1, 0, 0,   0, 1, 0, 0,       0, 0, 1, 1,
+            0, 0, 0, 0,      0, 1, 0, 1,       0, 0, 0, 0
+        ]
+        var radius: Float = 2
+        encoder.setRenderPipelineState(plate)
+        params.withUnsafeBytes { encoder.setVertexBytes($0.baseAddress!, length: $0.count, index: 2) }
+        encoder.setVertexBytes(&radius, length: MemoryLayout<Float>.stride, index: 3)
+        encoder.setFragmentTexture(image, index: 0)
+        encoder.setFragmentTexture(mask, index: 1)
+        encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+        encoder.endEncoding()
+        let submitted = CACurrentMediaTime()
+        command.addCompletedHandler { completed in
+            if completed.status == .completed { done((CACurrentMediaTime() - submitted) * 1000) }
+        }
+        command.commit()
+    }
 }
 
 private protocol DissolvePass: AnyObject {
@@ -146,6 +190,7 @@ private final class FrameTrace70: @unchecked Sendable {
         var presented = [Double](), completed = [Double](), errors = 0
         var drawableMs = [Double](), gpuMs = [Double]()
         var plateDraws = 0, firstMetalMs = 0.0
+        var firstGPUEndMs = 0.0, firstCompletionLagMs = 0.0
         var firstRequestMs = 0.0, firstEncodeMs = 0.0, firstGPUStartMs = 0.0
 
         init() {
@@ -323,6 +368,11 @@ private final class MetalPass: DissolvePass {
                             log.firstEncodeMs = (encodedAt-animationStart)*1000
                             if gpuStart.isFinite && gpuStart >= animationStart && gpuStart <= stamp {
                                 log.firstGPUStartMs = (gpuStart-animationStart)*1000
+                                let end = command.gpuEndTime
+                                if end.isFinite && end >= gpuStart && end <= stamp {
+                                    log.firstGPUEndMs = (end-animationStart)*1000
+                                    log.firstCompletionLagMs = (stamp-end)*1000
+                                }
                             }
                         }
                         log.completed.append(stamp)
@@ -408,6 +458,8 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
     static var cardPreparation = "not-started"
     static var streamPrepared = false, fusedCard = false
     static var preallocated = false, firstFaceMs = 0.0
+    private var primeMs = 0.0
+    private static var primeAtStartMs = 0.0
     static func metrics() -> [String: Any] {
         func stats(_ samples: [Double]) -> [String: Any] {
             let sorted = Array(Set(samples)).sorted()
@@ -419,6 +471,8 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
         return ["device":deviceName, "streamPrepared":streamPrepared, "coreAnimationCard":nativeFace, "fusedCard":fusedCard,
                 "firstRequestMs":m.firstRequestMs, "firstEncodeMs":m.firstEncodeMs, "firstGPUStartMs":m.firstGPUStartMs,
                 "preparedSurface":preallocated, "faceReadyMs":firstFaceMs,
+                "primeAtStartMs":primeAtStartMs, "firstGPUEndMs":m.firstGPUEndMs,
+                "firstCompletionLagMs":m.firstCompletionLagMs,
                 "fusedFrames":m.plateDraws, "firstMetalMs":m.firstMetalMs, "cardPreparation":cardPreparation, "errors":m.errors,
                 "drawableWaitMs":m.drawableMs, "gpuExecutionMs":m.gpuMs,
                 "simulatorCommits":stats(software), "presented":stats(m.presented), "completed":stats(m.completed)]
@@ -444,9 +498,17 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
         #if !targetEnvironment(simulator)
         controller.addScriptMessageHandler(self, contentWorld: .page, name: "dust63")
         #endif
+        let preheat = !UIAccessibility.isReduceMotionEnabled
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             // Resolve the system device on the encoding side of the boundary.
             let prepared = MTLCreateSystemDefaultDevice().flatMap { ParticlePipeline($0) }
+            if preheat {
+                prepared?.primeCardPass { [weak self] ms in
+                    #if DEBUG && targetEnvironment(simulator)
+                    DispatchQueue.main.async { [weak self] in self?.primeMs = ms }
+                    #endif
+                }
+            }
             DispatchQueue.main.async { [weak self] in self?.pipeline = prepared }
         }
     }
@@ -623,6 +685,7 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
         Self.fusedCard = false
         Self.trace = (pass as? MetalPass)?.trace ?? FrameTrace70()
         Self.firstFaceMs = 0
+        Self.primeAtStartMs = primeMs
         Self.preallocated = readySurface != nil && pass.layer === readySurface?.layer
         Self.cardPreparation = warming == token ? "preparing" : "no-matching-preview"
         Self.software = []
