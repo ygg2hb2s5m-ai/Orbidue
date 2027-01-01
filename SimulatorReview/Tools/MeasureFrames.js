@@ -3,14 +3,14 @@
 (()=> {
   'use strict';
   const {pose,cover} = window.orbidueMeasure;
-  let out = {pose,cover,ok:false};
+  const entryPoint = location.pathname.split('/').pop();
+  let out = {pose,cover,entryPoint,ok:false};
   let finished=false;
   function finish(error){
     if(finished)return;
     finished=true;
     out.error=error?String(error):'';
     out.ok=!error;
-    out.entryPoint=location.pathname.split('/').pop();
     window.webkit.messageHandlers.frameReport.postMessage(out);
   }
   const wait=ms=>new Promise(r=>setTimeout(r,ms));
@@ -440,7 +440,7 @@
       // Preserve the cold sample exactly as recorded. Repeat on the
       // restored entry without relaunching WebKit or changing the seed.
       window.webkit.messageHandlers.frameReport.postMessage({...out,ok:true,phase:'first'});
-      out={pose,cover,ok:false,phase:'repeat'};
+      out={pose,cover,entryPoint,ok:false,phase:'repeat'};
       return run(true);
     }
     await interruptTail(nextSelector);
