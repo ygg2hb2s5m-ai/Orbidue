@@ -41,6 +41,21 @@
    "  restoreDeletion67();\n"
   ],
   [
+   8661,
+   8661,
+   " // A keyboard confirm or a late layout frame may beat warm(). Pair the\n // exact, final card bounds with a fresh token before moving the DOM face.\n // The fallback shares play's seed packet, without waiting for a reply.\n function warmPlate70(card,slot){\n  const {clock,front}=slot.s;\n  slot.token='warm'+(++serial63);\n  card.release63=()=>native63.postMessage({op:'stop',token:slot.token}).catch(()=>{});\n  // Transfer a small release map. Snapshot and atlas expansion run\n  // concurrently with preparation of the carrier stream.\n  native63.postMessage({op:'warm',token:slot.token,grid:bytes63(front.grid),\n   lift:clock.lift,sweep:clock.sweep,card:bounds63(card),stage:stageBounds69(slot.area)}).catch(()=>{});\n  slot.streamReady=false;\n }\n"
+  ],
+  [
+   8677,
+   8684,
+   "     warmPlate70(card,slot);\n"
+  ],
+  [
+   8782,
+   8783,
+   "  if(!slot)return;\n  if(slot.native){\n   if(!slot.token||slot.primed!==origin(slot))warmPlate70(card,slot);\n   return;\n  }\n  if(performance.now()-slot.inkAt<140||!card.querySelector('canvas.orb54-body'))return;\n"
+  ],
+  [
    9405,
    9409,
    "  // Do not make WebKit replace the table card while Metal is still\n  // waiting for its first drawable. Bound this wait on the original clock,\n  // leaving time to lay out the successor even if the reply never comes.\n  function prepareUI(){\n   const elapsed=performance.now()-start;\n   if(handedOff||finished||elapsed>=release-155)return;\n   if(plan.native&&canvas.dataset.engine==='pending'&&elapsed<release-280){\n    primeUI=setTimeout(prepareUI,Math.min(32,release-280-elapsed));\n    return;\n"
@@ -49,6 +64,11 @@
    9410,
    9411,
    "   try{stageNext62(plan.prepared,stage,veil,start,release)}\n   catch{plan.prepared.stale=true}\n  }\n  if(plan.prepared)primeUI=setTimeout(prepareUI,Math.max(0,\n   (s.family&&!plan.native?95:s.clock.travel+16)-setup));\n"
+  ],
+  [
+   9499,
+   9500,
+   " // Do not transform the upper capture rect as the lower controls arrive.\n // Both halves still fade in with the mask on the same timeline.\n const arriving=duoPose==='table'?sheet.querySelector('.del67-decision'):sheet;\n const entrance=mv(arriving,[{transform:'translateY(12px) scale(.98)'},{transform:'none'}],240);\n"
   ],
   [
    9550,
@@ -101,9 +121,19 @@
    "  }else if(!duoQueued&&performance.now()<start+release-100&&\n    document.fonts?.status!=='loading'&&face.clientWidth){\n   // Size the incoming amount and renewal badge behind the opaque sky.\n   // Avoid forcing layout on the visible landing and first Undo frames.\n   fitReadouts26(face);\n   prepared.fittedFace=face;\n"
   ],
   [
+   9825,
+   9826,
+   "  if(old){\n   old.style.display='none';\n   // The selected outline changes the full cell backing. Paint it while\n   // the rail is inert, keeping the live selection for the commit check.\n   const cells=prepared.rail.querySelectorAll('.dr-cell');\n   for(const cell of cells)if(cell.dataset.id===next.id){\n    cell.setAttribute('data-incoming70','');\n    break;\n   }\n  }\n"
+  ],
+  [
    9844,
    9846,
    "  // A fully opaque occluder lets WebKit postpone rasterizing the\n  // successor until its first visible frame. Keep one alpha step open\n  // after the native lift, without starting the reveal any earlier.\n  const prime=native63&&performance.now()>=start+95;\n  const fade=veil.animate([{opacity:prime?.996:1},{opacity:0}],{\n   duration,delay:Math.max(0,start+release-55-performance.now()),fill:prime?'both':'forwards',easing:'cubic-bezier(.19,.69,.36,1)'\n"
+  ],
+  [
+   9881,
+   9882,
+   "  const incoming=cells[list.indexOf(next)];\n  incoming.setAttribute('aria-pressed','true');\n  incoming.removeAttribute('data-incoming70');\n"
   ],
   [
    9903,

@@ -265,3 +265,12 @@ html[data-app=Duo] .duo-canvas { touch-action:manipulation }
 #duefold-orbit #dc-phone[data-pose=table]:has(>.del67-stage,#dc-notice.del67-toast:not([hidden])) :is(#duo-side.r54-face,#dc-view) {
  will-change:transform
 }
+
+/* Warm the selected ring and the two backing stores behind the opaque
+   sky. The actual accessible selection is set only after validation. */
+#dc-phone .dr-cell[data-incoming70] {
+ box-shadow:0 0 0 2px var(--dc-canvas),0 0 0 3.5px var(--dr-tint)
+}
+#duefold-orbit #dc-phone[data-pose=regular]:has(>.del67-stage,#dc-notice.del67-toast:not([hidden])) :is(#duo-side,#dc-view) {
+ will-change:transform
+}
