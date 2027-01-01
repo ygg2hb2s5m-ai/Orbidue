@@ -146,12 +146,36 @@
     out.nextDelayMs=next>=0?round(arrivals[next]-handoffAt):null;
     out.nextGapMs=next>=0&&next+1<arrivals.length?round(arrivals[next+1]-arrivals[next]):null;
   }
+  // DOM readiness is observable without forcing layout. It does not imply
+  // that the frame has been composited or presented by the display.
+  function restoredDOM(selector){
+    const face=q(selector),button=action('remove'),notice=q('#dc-notice');
+    return !!(face?.dataset.id==='item0'&&face.dataset.paint===cover+'3'&&
+      !face.closest('[hidden],[inert]')&&button&&!button.disabled&&
+      !button.closest('[hidden],[inert]')&&notice?.classList.contains('restored70')&&
+      !notice.hidden&&!action('undo'));
+  }
+  // Geometric diagnostics only. Undo intentionally restores the original
+  // scroll offset, so the card or its Delete button can be offscreen.
+  function inPort(el){
+    if(!el||el.closest('[hidden]'))return false;
+    const port=el.closest('#dc-view,#duo-side,#dc-phone');
+    if(!port)return false;
+    const a=el.getBoundingClientRect(),b=port.getBoundingClientRect();
+    return Math.min(a.right,b.right,innerWidth)>Math.max(a.left,b.left,0)&&
+      Math.min(a.bottom,b.bottom,innerHeight)>Math.max(a.top,b.top,0)&&
+      (el.checkVisibility?.({opacityProperty:true,visibilityProperty:true})??true);
+  }
   // Separate from the full-duration measurements. Hit-test the actual pill
   // during the last particle phase, while the overlay is still mounted.
   async function interruptTail(selector){
     window.webkit.messageHandlers.frameReport.postMessage({checkpoint:'beforeInterrupt'});
     await wait(450);
     const remove=await after(()=>action('remove'),'restored delete button');
+    // Check identity, not just the paint key. A fresh DOM node with the
+    // right key would hide a broken reuse path in a functional test.
+    const outgoing=q(selector),art=outgoing?.querySelector('orbidue-cover');
+    const surface=art?.querySelector('canvas.orb54-body');
     remove.scrollIntoView({block:'center'});
     await wait(120);
     remove.click();
@@ -163,14 +187,36 @@
     const stage=q('.del67-stage[data-afterglow]');
     const box=undo.getBoundingClientRect();
     const hit=document.elementFromPoint(box.left+box.width/2,box.top+box.height/2);
+    // Reuse the clean layout from the existing button hit test.
+    const next=q(selector),beforeCardInView=inPort(next),undoInView=inPort(undo);
     const t=performance.now();
-    const test=out.interrupt={inTail:!!stage,hit:!!hit&&undo.contains(hit),tapMs:round(t-start)};
+    const test=out.interrupt={inTail:!!stage,hit:!!hit&&undo.contains(hit),tapMs:round(t-start),
+      beforeCardInView,undoInView,beforeId:next?.dataset.id||''};
     expect(test.inTail&&test.hit,'Undo not hittable during afterglow');
     hit.click();
-    test.syncMs=round(performance.now()-t);
+    const returned=performance.now();
+    test.syncMs=round(returned-t);
     expect(!stage.isConnected&&!action('undo')&&!q('#dc-content').inert,'Undo did not release stage');
-    await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
-    test.twoFramesMs=round(performance.now()-t);
+    // Capture callback delivery on the same monotonic clock as click().
+    // rAF timestamps can precede dispatch on a busy web process.
+    let first;
+    await new Promise(r=>requestAnimationFrame(()=>{
+      first=performance.now();
+      requestAnimationFrame(r);
+      test.firstReady=restoredDOM(selector);
+    }));
+    const second=performance.now();
+    test.twoFramesMs=round(second-t);
+    test.firstFrameMs=round(first-t);
+    test.afterClickMs=round(first-returned);
+    test.frameGapMs=round(second-first);
+    test.secondReady=restoredDOM(selector);
+    test.reusedFace=!!outgoing&&outgoing===q(selector);
+    test.reusedArt=!!art&&art===q(selector)?.querySelector('orbidue-cover');
+    test.reusedSurface=surface?surface===q(selector)?.querySelector('canvas.orb54-body'):null;
+    test.restoredCardInView=inPort(q(selector));
+    test.deleteInView=inPort(action('remove'));
+    test.feedbackInView=inPort(q('#dc-notice'));
     // Cross the old teardown deadline before checking the data again.
     await wait(Math.max(100,2200-(performance.now()-start)));
     const restored=items(),face=q(selector);
@@ -179,6 +225,12 @@
       !q('.del67-stage')&&!q('#dc-phone').hasAttribute('data-dissolving')&&
       !action('undo')&&action('remove')&&!action('remove').closest('[inert]'),
       'Stale teardown, duplicate or wrong cover after early undo');
+    if(pose==='table'){
+      const pane=q('#duo-side');
+      expect(pane.querySelectorAll('.dc-ticket').length===1&&
+        !pane.querySelector(':scope > .orbit-ghost')&&
+        face.querySelectorAll('canvas.orb54-body').length<=1,'Tabletop left an old plate or duplicate canvas');
+    }
     test.ok=true;
   }
   async function run(repeated=false){

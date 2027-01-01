@@ -113,6 +113,23 @@ with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as summary:
             if m.get('fusedCard') and not m.get('fusedFrames'):
                 errors.append((row.get('pose'),row.get('cover'),"Card pass did not complete"))
 
+
+    print("\n### Undo during live afterglow (ms)\n", file=summary)
+    print("Times start at the actual Undo click. The first and second WebKit callbacks measure delivery, not presentation. Native cleanup uses a separate clock and can overlap them. A dash indicates no sample.\n", file=summary)
+    print("| Layout | Cover | Click | Wait after click | First | Second | Ready on first | Native stop | Reused plate |",file=summary)
+    print("|---|---|---:|---:|---:|---:|---|---:|---|",file=summary)
+    for row in reports:
+        again=row.get("repeat",{})
+        test=again.get("interrupt",{})
+        native=again.get("interruptMetal",{})
+        end=native.get("nativeStopMs",-1)
+        cols=[row["pose"],row["cover"],test.get("syncMs"),test.get("afterClickMs"),
+              test.get("firstFrameMs"),test.get("twoFramesMs"),test.get("firstReady"),
+              round(end,3) if end>=0 else None,test.get("reusedArt")]
+        print("| " + " | ".join(str(v) if v is not None else "-" for v in cols) + " |",file=summary)
+        if not all(test.get(k) for k in ("ok","hit","inTail","secondReady")) or native.get("errors",0):
+            errors.append((row["pose"],row["cover"],"Interrupt did not restore live controls",test))
+
     for layout in poses:
         group = [r for r in reports if r["pose"] == layout]
         reasons = [r["metal"].get("cardPreparation", "unavailable") for r in group]

@@ -234,10 +234,27 @@ private final class MetalPass: DissolvePass {
     private let plateLock = NSLock()
     private var pendingPlate: Face68?
     private var activePlate: Face68? // Particle clock only.
-    func offer(_ face: Face68) {
+    // Only the clock writes this flag, under the same lock as an offer.
+    private var plateRetired = false
+    func offer(_ face: Face68) -> Bool {
         plateLock.lock()
+        defer { plateLock.unlock() }
+        guard !plateRetired else { return false }
         pendingPlate = face
+        return true
+    }
+    private func retirePlate() {
+        // The normal command buffers retain their encoded textures until
+        // completion. Drop our ownership on the render thread at the end
+        // of erosion, before Undo can interrupt the particle-only tail.
+        // If a late offer owns the lock, retry on the next frame.
+        guard !plateRetired, plateLock.try() else { return }
+        plateRetired = true
+        let late = pendingPlate
+        pendingPlate = nil
         plateLock.unlock()
+        activePlate = nil
+        withExtendedLifetime(late) {}
     }
     private func currentPlate() -> Face68? {
         if activePlate == nil && plateLock.try() {
@@ -388,6 +405,7 @@ private final class MetalPass: DissolvePass {
             cmd.present(drawable)
             cmd.commit()
             slot = (slot + 1) % guides.count
+            if params[28] >= params[10] { retirePlate() }
         }
     }
 }
@@ -460,6 +478,7 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
     static var preallocated = false, firstFaceMs = 0.0
     private var primeMs = 0.0
     private static var primeAtStartMs = 0.0
+    private static var nativeStopMs = -1.0, nativeStopAtMs = -1.0
     static func metrics() -> [String: Any] {
         func stats(_ samples: [Double]) -> [String: Any] {
             let sorted = Array(Set(samples)).sorted()
@@ -473,6 +492,7 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
                 "preparedSurface":preallocated, "faceReadyMs":firstFaceMs,
                 "primeAtStartMs":primeAtStartMs, "firstGPUEndMs":m.firstGPUEndMs,
                 "firstCompletionLagMs":m.firstCompletionLagMs,
+                "nativeStopMs":nativeStopMs, "nativeStopAtMs":nativeStopAtMs,
                 "fusedFrames":m.plateDraws, "firstMetalMs":m.firstMetalMs, "cardPreparation":cardPreparation, "errors":m.errors,
                 "drawableWaitMs":m.drawableMs, "gpuExecutionMs":m.gpuMs,
                 "simulatorCommits":stats(software), "presented":stats(m.presented), "completed":stats(m.completed)]
@@ -652,8 +672,7 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
         func offerFace() -> Bool {
             guard let metal = pass as? MetalPass, let plate = metal.pipeline.plate, self.warming == token,
                   let photo = self.photoTexture, let mask = self.maskTexture else { return false }
-            metal.offer(Face68(pipeline:plate,image:photo,mask:mask,radius:Float(radius)))
-            return true
+            return metal.offer(Face68(pipeline:plate,image:photo,mask:mask,radius:Float(radius)))
         }
         func transferWhenDrawn() {
             // A single-use WebKit reply. The lift remains visible while
@@ -686,6 +705,8 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
         Self.trace = (pass as? MetalPass)?.trace ?? FrameTrace70()
         Self.firstFaceMs = 0
         Self.primeAtStartMs = primeMs
+        Self.nativeStopMs = -1
+        Self.nativeStopAtMs = -1
         Self.preallocated = readySurface != nil && pass.layer === readySurface?.layer
         Self.cardPreparation = warming == token ? "preparing" : "no-matching-preview"
         Self.software = []
@@ -868,16 +889,32 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
     }
 
     func stop() {
+        #if DEBUG && targetEnvironment(simulator)
+        let stopStart = session == nil ? nil : CACurrentMediaTime()
+        #endif
         resolvePlate("metal")
         rendererThread?.cancel()
         rendererThread = nil
-        display?.invalidate()
-        display = nil
-        session?.layer.removeFromSuperlayer()
-        session = nil
+        // Remove the Metal overlay in one hierarchy change. No need to
+        // detach the running drawable layer separately before its host.
+        // Software callbacks use superlayer as their cancellation guard.
+        if let display {
+            display.invalidate()
+            self.display = nil
+            session?.layer.removeFromSuperlayer()
+        }
         host?.removeFromSuperview()
         host = nil
+        session = nil
         active = ""
+        #if DEBUG && targetEnvironment(simulator)
+        // Only count synchronous UI teardown. The page measures the time
+        // to subsequent callbacks independently, in its own clock domain.
+        if let start = stopStart {
+            Self.nativeStopMs = (CACurrentMediaTime() - start) * 1000
+            Self.nativeStopAtMs = (start - epoch) * 1000
+        }
+        #endif
     }
 
     private func clearWarm() {
