@@ -253,3 +253,9 @@ html[data-app=Duo] .duo-canvas { touch-action:manipulation }
 #duefold-orbit #dc-phone:has(>.del67-stage) #dc-content {
  will-change:transform;
 }
+
+/* Keep restored feedback out of the detail's scroll geometry. */
+#duefold-orbit #dc-phone #dc-content>#dc-notice.del67-toast.restored70:not([hidden]){
+ pointer-events:none;padding-inline:17px;contain:layout paint;
+ background:rgba(17,22,35,.97);-webkit-backdrop-filter:none;backdrop-filter:none
+}

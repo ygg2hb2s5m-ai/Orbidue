@@ -137,7 +137,44 @@ private final class ReadySurface69: @unchecked Sendable {
     }
 }
 
+#if DEBUG && targetEnvironment(simulator)
+// One trace per pass. Keep every timestamp on the callback's own thread,
+// without waking WebKit's UI thread for every command and presentation.
+// Late callbacks retain only their own trace, never the next deletion's.
+private final class FrameTrace70: @unchecked Sendable {
+    struct Samples {
+        var presented = [Double](), completed = [Double](), errors = 0
+        var drawableMs = [Double](), gpuMs = [Double]()
+        var plateDraws = 0, firstMetalMs = 0.0
+        var firstRequestMs = 0.0, firstEncodeMs = 0.0, firstGPUStartMs = 0.0
+        var pacedFrames = 0
+
+        init() {
+            presented.reserveCapacity(160)
+            completed.reserveCapacity(160)
+            drawableMs.reserveCapacity(160)
+            gpuMs.reserveCapacity(160)
+        }
+    }
+    private let lock = NSLock()
+    private var samples = Samples()
+    func record(_ write: (inout Samples) -> Void) {
+        lock.lock()
+        defer { lock.unlock() }
+        write(&samples)
+    }
+    func snapshot() -> Samples {
+        lock.lock()
+        defer { lock.unlock() }
+        return samples
+    }
+}
+#endif
+
 private final class MetalPass: DissolvePass {
+    #if DEBUG && targetEnvironment(simulator)
+    let trace = FrameTrace70()
+    #endif
     let generation = UUID()
     var layer: CALayer { surface }
     let surface: CAMetalLayer
@@ -194,6 +231,10 @@ private final class MetalPass: DissolvePass {
     }
 
     func submit(_ ms: Double) {
+        submit(ms, drawable: nil)
+    }
+
+    func submit(_ ms: Double, drawable supplied: CAMetalDrawable?) {
         let thread = Thread.current
         let end = epoch + Double(params[12]) / 1000
         // Before the snapshot arrives WebKit owns the lift. A transparent
@@ -204,7 +245,7 @@ private final class MetalPass: DissolvePass {
             var queued = false
             defer { if !queued { inflight.signal() } }
             let requested = CACurrentMediaTime()
-            guard let drawable = surface.nextDrawable() else { return }
+            guard let drawable = supplied ?? surface.nextDrawable() else { return }
             let acquired = CACurrentMediaTime()
             // A blocked drawable request may outlive a pose switch or undo.
             guard !thread.isCancelled, acquired < end,
@@ -249,15 +290,13 @@ private final class MetalPass: DissolvePass {
             }
             render.endEncoding()
             #if DEBUG && targetEnvironment(simulator)
-            let reportID = generation
+            let sink = trace
+            let paced = supplied != nil
             let encodedFace = plate != nil && params[28] < params[10]
             let animationStart = epoch
             let encodedAt = CACurrentMediaTime()
             observe63(drawable) { stamp in
-                DispatchQueue.main.async {
-                    guard Dissolve63.reportGeneration == reportID else { return }
-                    Dissolve63.presented.append(stamp)
-                }
+                sink.record { $0.presented.append(stamp) }
             }
             #endif
             if plate != nil, !faceSubmitted, let onFirstFace {
@@ -274,23 +313,23 @@ private final class MetalPass: DissolvePass {
                 let stamp = CACurrentMediaTime(), success = command.status == .completed
                 let gpuMs = (command.gpuEndTime - command.gpuStartTime)*1000
                 let gpuStart = command.gpuStartTime
-                DispatchQueue.main.async {
-                    guard Dissolve63.reportGeneration == reportID else { return }
+                sink.record { log in
                     if success {
-                        if encodedFace { Dissolve63.plateDraws += 1 }
-                        if Dissolve63.completed.isEmpty {
-                            Dissolve63.firstMetalMs = (stamp-animationStart)*1000
-                            Dissolve63.firstRequestMs = (requested-animationStart)*1000
-                            Dissolve63.firstEncodeMs = (encodedAt-animationStart)*1000
+                        if paced { log.pacedFrames += 1 }
+                        if encodedFace { log.plateDraws += 1 }
+                        if log.completed.isEmpty {
+                            log.firstMetalMs = (stamp-animationStart)*1000
+                            log.firstRequestMs = (requested-animationStart)*1000
+                            log.firstEncodeMs = (encodedAt-animationStart)*1000
                             if gpuStart.isFinite && gpuStart >= animationStart && gpuStart <= stamp {
-                                Dissolve63.firstGPUStartMs = (gpuStart-animationStart)*1000
+                                log.firstGPUStartMs = (gpuStart-animationStart)*1000
                             }
                         }
-                        Dissolve63.completed.append(stamp)
-                        Dissolve63.drawableMs.append((acquired - requested)*1000)
-                        if gpuMs.isFinite && gpuMs > 0 { Dissolve63.gpuMs.append(gpuMs) }
+                        log.completed.append(stamp)
+                        log.drawableMs.append((acquired - requested)*1000)
+                        if gpuMs.isFinite && gpuMs > 0 { log.gpuMs.append(gpuMs) }
                     }
-                    else { Dissolve63.errors += 1 }
+                    else { log.errors += 1 }
                 }
                 #endif
             }
@@ -308,7 +347,9 @@ private final class MetalPass: DissolvePass {
 // the owner creates, attaches and removes layers, all on the main thread.
 // Single-use run loop transferred to its dedicated Thread. Cancellation
 // uses Thread.cancel(); all mutable drawing state stays on that thread.
-private final class ParticleClock63: NSObject, @unchecked Sendable {
+private final class ParticleClock63: NSObject, CAMetalDisplayLinkDelegate, @unchecked Sendable {
+    private var metalLink: CAMetalDisplayLink?
+    private var lastDelivery = 0.0
     private let pass: MetalPass
     private let epoch: Double
     private let end: Double
@@ -321,20 +362,55 @@ private final class ParticleClock63: NSObject, @unchecked Sendable {
 
     func run() {
         pass.epoch = epoch
-        let link = CADisplayLink(target: self, selector: #selector(step(_:)))
-        link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 60, preferred: 60)
-        link.add(to: .current, forMode: .default)
-        defer { link.invalidate() }
         let thread = Thread.current
-        if !thread.isCancelled && CACurrentMediaTime() < end {
-            pass.submit((CACurrentMediaTime() - epoch) * 1000)
+        guard !thread.isCancelled, CACurrentMediaTime() < end else { return }
+        // Don't delay the initial handoff until the first refresh.
+        pass.submit((CACurrentMediaTime() - epoch) * 1000)
+        guard !thread.isCancelled, CACurrentMediaTime() < end else { return }
+
+        // Let Core Animation deliver a free drawable with the presentation
+        // target. Calling nextDrawable() independently on every CADisplayLink
+        // tick could park the particle thread for several refreshes.
+        let rate = CAFrameRateRange(minimum: 60, maximum: 60, preferred: 60)
+        let paced = CAMetalDisplayLink(metalLayer: pass.surface)
+        paced.delegate = self
+        paced.preferredFrameLatency = 1
+        paced.preferredFrameRateRange = rate
+        metalLink = paced
+        lastDelivery = CACurrentMediaTime()
+        paced.add(to: .current, forMode: .default)
+        var fallback: CADisplayLink?
+        defer {
+            metalLink?.invalidate()
+            metalLink = nil
+            fallback?.invalidate()
         }
-        // A suspended display link must not keep the short-lived thread alive.
         while !thread.isCancelled && CACurrentMediaTime() < end {
             autoreleasepool {
-                _ = RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.1))
+                _ = RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.032))
+            }
+            // Some simulator hosts stall the drawable-backed link. Retire
+            // it before resuming direct acquisition on this same thread.
+            let now = CACurrentMediaTime()
+            if let stalled = metalLink, now - lastDelivery > 0.100, now < end, !thread.isCancelled {
+                metalLink = nil
+                stalled.invalidate()
+                let link = CADisplayLink(target: self, selector: #selector(step(_:)))
+                fallback = link
+                link.preferredFrameRateRange = rate
+                link.add(to: .current, forMode: .default)
             }
         }
+    }
+
+    func metalDisplayLink(_ link: CAMetalDisplayLink, needsUpdate update: CAMetalDisplayLink.Update) {
+        guard link === metalLink, !Thread.current.isCancelled else { return }
+        let now = CACurrentMediaTime()
+        lastDelivery = now
+        let predicted = update.targetPresentationTimestamp
+        let target = (now...now + 0.100).contains(predicted) ? predicted : now
+        guard target < end else { return }
+        pass.submit((target - epoch) * 1000, drawable: update.drawable)
     }
 
     @objc private func step(_ link: CADisplayLink) {
@@ -363,14 +439,11 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
     private var cachedStream: (data: Data, buffers: ParticleBuffers63?)?
     #if DEBUG && targetEnvironment(simulator)
     fileprivate static var reportGeneration: UUID?
-    static var presented = [Double](), completed = [Double](), errors = 0
+    private static var trace = FrameTrace70()
     static var software = [Double]()
-    static var drawableMs = [Double](), gpuMs = [Double]()
     static var deviceName = "unavailable", nativeFace = false
     static var cardPreparation = "not-started"
     static var streamPrepared = false, fusedCard = false
-    static var plateDraws = 0, firstMetalMs = 0.0
-    static var firstRequestMs = 0.0, firstEncodeMs = 0.0, firstGPUStartMs = 0.0
     static var preallocated = false, firstFaceMs = 0.0
     static func metrics() -> [String: Any] {
         func stats(_ samples: [Double]) -> [String: Any] {
@@ -379,12 +452,13 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
             return ["frames": sorted.count, "intervalsMs": gaps,
                     "fps": gaps.isEmpty ? 0 : 1000*Double(gaps.count)/gaps.reduce(0,+)]
         }
-        return ["device":deviceName, "streamPrepared":streamPrepared, "coreAnimationCard":nativeFace, "fusedCard":fusedCard,
-                "firstRequestMs":firstRequestMs, "firstEncodeMs":firstEncodeMs, "firstGPUStartMs":firstGPUStartMs,
+        let m = trace.snapshot()
+        return ["metalDisplayLinkFrames":m.pacedFrames, "device":deviceName, "streamPrepared":streamPrepared, "coreAnimationCard":nativeFace, "fusedCard":fusedCard,
+                "firstRequestMs":m.firstRequestMs, "firstEncodeMs":m.firstEncodeMs, "firstGPUStartMs":m.firstGPUStartMs,
                 "preparedSurface":preallocated, "faceReadyMs":firstFaceMs,
-                "fusedFrames":plateDraws, "firstMetalMs":firstMetalMs, "cardPreparation":cardPreparation, "errors": errors,
-                "drawableWaitMs":drawableMs, "gpuExecutionMs":gpuMs,
-                "simulatorCommits":stats(software), "presented":stats(presented), "completed":stats(completed)]
+                "fusedFrames":m.plateDraws, "firstMetalMs":m.firstMetalMs, "cardPreparation":cardPreparation, "errors":m.errors,
+                "drawableWaitMs":m.drawableMs, "gpuExecutionMs":m.gpuMs,
+                "simulatorCommits":stats(software), "presented":stats(m.presented), "completed":stats(m.completed)]
     }
     #endif
 
@@ -584,16 +658,11 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
         Self.reportGeneration = pass.generation
         Self.nativeFace = false
         Self.fusedCard = false
-        Self.plateDraws = 0
-        Self.firstMetalMs = 0
-        Self.firstRequestMs = 0
-        Self.firstEncodeMs = 0
-        Self.firstGPUStartMs = 0
+        Self.trace = (pass as? MetalPass)?.trace ?? FrameTrace70()
         Self.firstFaceMs = 0
         Self.preallocated = readySurface != nil && pass.layer === readySurface?.layer
         Self.cardPreparation = warming == token ? "preparing" : "no-matching-preview"
-        Self.software = []; Self.drawableMs = []; Self.gpuMs = []
-        Self.presented = []; Self.completed = []; Self.errors = 0
+        Self.software = []
         #endif
         container.layer.addSublayer(pass.layer)
         let fade = CABasicAnimation(keyPath: "opacity")

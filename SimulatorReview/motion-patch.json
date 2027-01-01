@@ -1,9 +1,44 @@
 {
  "Orbidue.js": [
   [
+   3535,
+   3537,
+   "function toast(msg,act='',title=(english51()?label59(\"Undo\"):(traditional51()?'復原':'撤销')),duration=3400,restored=false){\n const deletion=act==='undo',floating=deletion||restored;\n"
+  ],
+  [
+   3542,
+   3543,
+   " notice.classList.toggle('del67-toast',floating);\n notice.classList.toggle('restored70',restored);\n"
+  ],
+  [
+   3548,
+   3549,
+   " if(floating){\n"
+  ],
+  [
+   3554,
+   3555,
+   " mv(notice,[{opacity:.5,transform:floating?'translateY(5px)':'translateY(-4px)'},{opacity:1,transform:'translateY(0)'}],180);\n"
+  ],
+  [
+   3557,
+   3558,
+   "  if(floating){\n"
+  ],
+  [
+   3560,
+   3561,
+   "   notice.classList.remove('is-leaving','del67-toast','restored70');\n"
+  ],
+  [
    6540,
    6541,
    " const clock=()=>{\n  const now=new Date(),node=document.getElementById('clock50');\n  const value=uiDigits27(shelf==='demo'?demoSeed63.time:now.getHours()+':'+zero(now.getMinutes()));\n  if(node.textContent!==value)node.textContent=value;\n }\n"
+  ],
+  [
+   6700,
+   6701,
+   "  restoreDeletion67();\n"
   ],
   [
    9405,
@@ -16,10 +51,71 @@
    "   try{stageNext62(plan.prepared,stage,veil,start,release)}\n   catch{plan.prepared.stale=true}\n  }\n  if(plan.prepared)primeUI=setTimeout(prepareUI,Math.max(0,\n   (s.family&&!plan.native?95:s.clock.travel+16)-setup));\n"
   ],
   [
+   9603,
+   9604,
+   " const rebound=300;\n Orbital55.deferScene(rebound);\n"
+  ],
+  [
+   9608,
+   9608,
+   " // Reuse the floating status slot before resolving scroll and focus.\n // A normal in-flow notice would resize both panes twice.\n if(selected===t.id)toast(english51()?label59(\"Card restored\"):(traditional51()?'已恢復卡片':'已恢复卡片'),'','',1400,true);\n"
+  ],
+  [
+   9611,
+   9612,
+   " const motion=mv(card,[{opacity:.4,transform:'translateY(12px) scale(.97)'},{opacity:1,transform:'none'}],rebound);\n // Start the quiet window at the actual animation, after any slow rebuild.\n if(motion)Orbital55.deferScene(rebound,motion);\n"
+  ],
+  [
+   9698,
+   9698,
+   "    // Mirror detail54's deck layout while detached. Moving the page\n    // strip after insertion would invalidate the whole lower console.\n    const bar=candidate.detail.querySelector('.dc-backline');\n    const pages=candidate.detail.querySelector('.orbit-pages');\n    if(!bar||!candidate.detail.querySelector('.dc-ticket'))return;\n    if(pages)bar.append(pages);\n    bar.classList.add('del67-back');\n"
+  ],
+  [
+   9819,
+   9819,
+   "  }else if(!duoQueued&&performance.now()<start+release-100&&\n    document.fonts?.status!=='loading'&&face.clientWidth){\n   // Size the incoming amount and renewal badge behind the opaque sky.\n   // Avoid forcing layout on the visible landing and first Undo frames.\n   fitReadouts26(face);\n   prepared.fittedFace=face;\n"
+  ],
+  [
    9844,
    9846,
    "  // A fully opaque occluder lets WebKit postpone rasterizing the\n  // successor until its first visible frame. Keep one alpha step open\n  // after the native lift, without starting the reveal any earlier.\n  const prime=native63&&performance.now()>=start+95;\n  const fade=veil.animate([{opacity:prime?.996:1},{opacity:0}],{\n   duration,delay:Math.max(0,start+release-55-performance.now()),fill:prime?'both':'forwards',easing:'cubic-bezier(.19,.69,.36,1)'\n"
+  ],
+  [
+   9903,
+   9904,
+   "  if(!prepared.mounted)mood(next.paint);\n"
+  ],
+  [
+   9905,
+   9907,
+   "  if(table){\n   if(!prepared.mounted)duoSide.replaceChildren(body.querySelector('.dc-ticket'));\n   // Keep identical panels and their painted icons in place. Compare the\n   // complete subtree, including action IDs, dates and accessible labels.\n   // Different notes, history or single-card layouts can change row count.\n   if(view.childNodes.length===body.childNodes.length){\n    const rows=Array.from(body.childNodes);\n    rows.forEach((row,i)=>{\n     const live=view.childNodes[i];\n     if(!live.isEqualNode(row))live.replaceWith(row);\n    });\n   }else view.replaceChildren(body);\n  }else{\n"
+  ],
+  [
+   9909,
+   9909,
+   "   view.replaceChildren(body);\n"
+  ],
+  [
+   9910,
+   9912,
+   ""
+  ],
+  [
+   9922,
+   9924,
+   "  if(table){\n   if(prepared.fittedFace!==current)fitReadouts26(duoSide);\n   fitAmounts46(view);\n  }else{\n"
   ]
  ],
- "Stellar55.js": []
+ "Stellar55.js": [
+  [
+   1241,
+   1244,
+   "let holdUntil63=0,rebound70=null;\nfunction deferScene(duration,motion){\n // Use the compositor's completion when available, with a bounded\n // timeout for suspended tabs. Superseded restores cannot wake a new one.\n rebound70=motion||null;\n holdUntil63=nowMs()+duration+(motion?.finished?250:0);\n if(!motion?.finished)return;\n const release=()=>{\n  if(rebound70!==motion)return;\n  rebound70=null;holdUntil63=0;schedule();\n };\n motion.finished.then(release,release);\n"
+  ],
+  [
+   1255,
+   1256,
+   " if(now<holdUntil63&&!eye.rect){mode='handoff';schedule(holdUntil63-now);return}\n"
+  ]
+ ]
 }

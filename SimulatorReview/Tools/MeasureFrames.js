@@ -283,14 +283,20 @@
     expect(items().length===1&&items()[0].name==='Bravo','Deletion failed');
     const restoreStart=performance.now();
     action('undo').click();
+    out.restoreSyncMs=round(performance.now()-restoreStart);
     await after(()=>items().length===2,'restored entry');
     expect(items()[0].name==='Alpha','Undo restored wrong card');
     out.restoreMs=round(performance.now()-restoreStart);
     const back=q(nextSelector);
     expect(back?.dataset.id==='item0' && back.dataset.paint===cover+'3' &&
       back.textContent.includes('Alpha') && !back.closest('[inert]'),'Undo restored stale cover or detail');
-    await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+    await new Promise(r=>requestAnimationFrame(()=>{
+      out.restoreFirstFrameMs=round(performance.now()-restoreStart);
+      requestAnimationFrame(r);
+    }));
     out.restoreTwoFramesMs=round(performance.now()-restoreStart);
+    expect(!action('undo')&&q('#dc-notice')?.classList.contains('restored70')&&
+      !q('#dc-notice').hidden,'Restore feedback not in floating status slot');
     out.nativeMode=surface?.dataset?.engine;
     if(out.engine==='pending')out.engine=out.nativeMode;
     await wait(160);
