@@ -51,6 +51,31 @@
    "   try{stageNext62(plan.prepared,stage,veil,start,release)}\n   catch{plan.prepared.stale=true}\n  }\n  if(plan.prepared)primeUI=setTimeout(prepareUI,Math.max(0,\n   (s.family&&!plan.native?95:s.clock.travel+16)-setup));\n"
   ],
   [
+   9550,
+   9550,
+   "// The carousel belongs to the lower console. Prepare it off-screen on\n// both handoffs, so the upper ticket never enters the lower scroll view.\nfunction prepareConsole70(body){\n const bar=body.querySelector('.dc-backline'),pages=body.querySelector('.orbit-pages');\n if(!bar||!body.querySelector('.dc-ticket'))return false;\n if(pages)bar.append(pages);\n bar.classList.add('del67-back');\n return true;\n}\nfunction mountConsole70(body){\n // Keep identical panels and their painted icons in place. Compare the\n // complete subtree, including action IDs, dates and accessible labels.\n // Different notes, history or single-card layouts can change row count.\n if(view.childNodes.length===body.childNodes.length){\n  const rows=Array.from(body.childNodes);\n  rows.forEach((row,i)=>{\n   const live=view.childNodes[i];\n   if(!live.isEqualNode(row))live.replaceWith(row);\n  });\n }else view.replaceChildren(body);\n}\n"
+  ],
+  [
+   9563,
+   9563,
+   " const table=duoPose==='table';\n if(table&&!prepareConsole70(body.content))return false;\n"
+  ],
+  [
+   9568,
+   9569,
+   " if(table){\n  duoSide.replaceChildren(face);\n  mountConsole70(body.content);\n }else view.replaceChildren(body.content);\n"
+  ],
+  [
+   9570,
+   9571,
+   "  if(!table)detail54();\n  syncRight54();\n"
+  ],
+  [
+   9600,
+   9601,
+   " // Keep the inert feedback slot mounted during the synchronous rebuild.\n // Hiding it during the first size read would drop the backing layers.\n"
+  ],
+  [
    9603,
    9604,
    " const rebound=300;\n Orbital55.deferScene(rebound);\n"
@@ -68,7 +93,7 @@
   [
    9698,
    9698,
-   "    // Mirror detail54's deck layout while detached. Moving the page\n    // strip after insertion would invalidate the whole lower console.\n    const bar=candidate.detail.querySelector('.dc-backline');\n    const pages=candidate.detail.querySelector('.orbit-pages');\n    if(!bar||!candidate.detail.querySelector('.dc-ticket'))return;\n    if(pages)bar.append(pages);\n    bar.classList.add('del67-back');\n"
+   "    if(!prepareConsole70(candidate.detail))return;\n"
   ],
   [
    9819,
@@ -88,7 +113,7 @@
   [
    9905,
    9907,
-   "  if(table){\n   if(!prepared.mounted)duoSide.replaceChildren(body.querySelector('.dc-ticket'));\n   // Keep identical panels and their painted icons in place. Compare the\n   // complete subtree, including action IDs, dates and accessible labels.\n   // Different notes, history or single-card layouts can change row count.\n   if(view.childNodes.length===body.childNodes.length){\n    const rows=Array.from(body.childNodes);\n    rows.forEach((row,i)=>{\n     const live=view.childNodes[i];\n     if(!live.isEqualNode(row))live.replaceWith(row);\n    });\n   }else view.replaceChildren(body);\n  }else{\n"
+   "  if(table){\n   if(!prepared.mounted)duoSide.replaceChildren(body.querySelector('.dc-ticket'));\n   mountConsole70(body);\n  }else{\n"
   ],
   [
    9909,

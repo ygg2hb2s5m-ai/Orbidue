@@ -177,7 +177,8 @@ html[data-app=Duo] .duo-canvas { touch-action:manipulation }
 }
 #dc-phone>.del67-stage>.del67-veil,
 #dc-phone>.del67-stage>canvas[data-tide-dust]{will-change:opacity}
-#duefold-orbit #dc-phone:has(>.del67-stage) #dc-content>#dc-notice.del67-toast:not([hidden]){
+#duefold-orbit #dc-phone #dc-content>#dc-notice.del67-toast:not([hidden]){
+ will-change:opacity,transform;
  -webkit-backdrop-filter:none;backdrop-filter:none;background:rgba(17,22,35,.97)
 }
 
@@ -242,15 +243,14 @@ html[data-app=Duo] .duo-canvas { touch-action:manipulation }
  transition:none;
 }
 
-/* While the opaque sky owns the screen, keep the ledger on a separate
-   compositing plane. A changing card behind the navigation chrome must
-   not trigger an extra 22px backdrop capture on the reveal frame.
-   Keep the existing tinted glass fill, lens, outline and shadow. */
-#duefold-orbit #dc-phone:has(>.del67-stage) :is(#dc-tabs.orb-nav,#duo-tools,button.dc-ticket .oo-next) {
+/* Keep the same backing planes through release, undo and rebound.
+   Dropping these when the dust ends would recapture a 22px blurred
+   backdrop at the same time as a restore. Preserve the lens and tint. */
+#duefold-orbit #dc-phone:has(>.del67-stage,#dc-notice.del67-toast:not([hidden])) :is(#dc-tabs.orb-nav,#duo-tools,button.dc-ticket .oo-next) {
  -webkit-backdrop-filter:none!important;
  backdrop-filter:none!important;
 }
-#duefold-orbit #dc-phone:has(>.del67-stage) #dc-content {
+#duefold-orbit #dc-phone:has(>.del67-stage,#dc-notice.del67-toast:not([hidden])) #dc-content {
  will-change:transform;
 }
 
@@ -258,4 +258,10 @@ html[data-app=Duo] .duo-canvas { touch-action:manipulation }
 #duefold-orbit #dc-phone #dc-content>#dc-notice.del67-toast.restored70:not([hidden]){
  pointer-events:none;padding-inline:17px;contain:layout paint;
  background:rgba(17,22,35,.97);-webkit-backdrop-filter:none;backdrop-filter:none
+}
+
+/* A restored timeline and its live ticket are independent raster surfaces.
+   The lower scroll area can stay put when the upper sky starts to move. */
+#duefold-orbit #dc-phone[data-pose=table]:has(>.del67-stage,#dc-notice.del67-toast:not([hidden])) :is(#duo-side.r54-face,#dc-view) {
+ will-change:transform
 }
