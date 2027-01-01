@@ -64,13 +64,40 @@ private final class ParticlePipeline: @unchecked Sendable {
         targets.colorAttachments[0].texture = surface
         targets.colorAttachments[0].loadAction = .clear
         targets.colorAttachments[0].storeAction = .store
-        guard let encoder = command.makeRenderCommandEncoder(descriptor: targets) else { return }
         // plate68 reads the same nine float4s as the live card.
-        let params: [Float] = [
+        var params: [Float] = [
             8, 8, 16, 16,    8, 8, 8, 8,       0, 240, 850, 1050,
             1850, 1, 0, 0,   0, 1, 0, 0,       0, 0, 1, 1,
             0, 0, 0, 0,      0, 1, 0, 1,       0, 0, 0, 0
         ]
+        // Exercising just the plate leaves the first dispatch and point draw
+        // until the breakup. Submit one synthetic carrier in the same tiny
+        // offscreen pass. A missing buffer still permits plate-only priming.
+        #if DEBUG && targetEnvironment(simulator)
+        let primeGrains = !ProcessInfo.processInfo.arguments.contains("-ReferenceMotion73")
+        #else
+        let primeGrains = true
+        #endif
+        var warmRay: MTLBuffer?
+        if primeGrains,
+           let ray = device.makeBuffer(length: 128, options: .storageModePrivate),
+           let compute = command.makeComputeCommandEncoder() {
+            // Seed63: xyuv, orbit, wind, clock, paint. No user data.
+            let seed: [Float] = [
+                1, 0, 0.5625, 0.5,  1, 0, 160, 1,  0, 0, 0.5, 0,
+                0, 0, 0, 0,  16777215, 16777215, 0, 0
+            ]
+            params[28] = 48
+            compute.setComputePipelineState(motion)
+            seed.withUnsafeBytes { compute.setBytes($0.baseAddress!, length: $0.count, index: 0) }
+            compute.setBuffer(ray, offset: 0, index: 1)
+            params.withUnsafeBytes { compute.setBytes($0.baseAddress!, length: $0.count, index: 2) }
+            let one = MTLSize(width: 1, height: 1, depth: 1)
+            compute.dispatchThreadgroups(one, threadsPerThreadgroup: one)
+            compute.endEncoding()
+            warmRay = ray
+        }
+        guard let encoder = command.makeRenderCommandEncoder(descriptor: targets) else { return }
         var radius: Float = 2
         encoder.setRenderPipelineState(plate)
         params.withUnsafeBytes { encoder.setVertexBytes($0.baseAddress!, length: $0.count, index: 2) }
@@ -78,6 +105,11 @@ private final class ParticlePipeline: @unchecked Sendable {
         encoder.setFragmentTexture(image, index: 0)
         encoder.setFragmentTexture(mask, index: 1)
         encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+        if let warmRay {
+            encoder.setRenderPipelineState(light)
+            encoder.setVertexBuffer(warmRay, offset: 0, index: 1)
+            encoder.drawPrimitives(type: .point, vertexStart: 0, vertexCount: 1)
+        }
         encoder.endEncoding()
         let submitted = CACurrentMediaTime()
         command.addCompletedHandler { completed in
@@ -189,6 +221,8 @@ private final class FrameTrace70: @unchecked Sendable {
     struct Samples {
         var presented = [Double](), completed = [Double](), errors = 0
         var drawableMs = [Double](), gpuMs = [Double]()
+        var drawableRequestAtMs = [Double]()
+        var firstDustRequestMs = -1.0, firstDustCompleteMs = -1.0
         var plateDraws = 0, firstMetalMs = 0.0
         var firstGPUEndMs = 0.0, firstCompletionLagMs = 0.0
         var firstRequestMs = 0.0, firstEncodeMs = 0.0, firstGPUStartMs = 0.0
@@ -197,6 +231,7 @@ private final class FrameTrace70: @unchecked Sendable {
             presented.reserveCapacity(160)
             completed.reserveCapacity(160)
             drawableMs.reserveCapacity(160)
+            drawableRequestAtMs.reserveCapacity(160)
             gpuMs.reserveCapacity(160)
         }
     }
@@ -393,7 +428,15 @@ private final class MetalPass: DissolvePass {
                             }
                         }
                         log.completed.append(stamp)
+                        // Pair each drawable wait with its elapsed request
+                        // time. Reuse the trace lock and existing timestamps.
+                        let requestMs = (requested - animationStart)*1000
+                        log.drawableRequestAtMs.append(requestMs)
                         log.drawableMs.append((acquired - requested)*1000)
+                        if hasDust && log.firstDustRequestMs < 0 {
+                            log.firstDustRequestMs = requestMs
+                            log.firstDustCompleteMs = (stamp - animationStart)*1000
+                        }
                         if gpuMs.isFinite && gpuMs > 0 { log.gpuMs.append(gpuMs) }
                     }
                     else { log.errors += 1 }
@@ -494,6 +537,8 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
                 "firstCompletionLagMs":m.firstCompletionLagMs,
                 "nativeStopMs":nativeStopMs, "nativeStopAtMs":nativeStopAtMs,
                 "fusedFrames":m.plateDraws, "firstMetalMs":m.firstMetalMs, "cardPreparation":cardPreparation, "errors":m.errors,
+                "drawableRequestAtMs":m.drawableRequestAtMs,
+                "firstDustRequestMs":m.firstDustRequestMs, "firstDustCompleteMs":m.firstDustCompleteMs,
                 "drawableWaitMs":m.drawableMs, "gpuExecutionMs":m.gpuMs,
                 "simulatorCommits":stats(software), "presented":stats(m.presented), "completed":stats(m.completed)]
     }

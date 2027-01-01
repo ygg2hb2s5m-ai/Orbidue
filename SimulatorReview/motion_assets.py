@@ -34,3 +34,14 @@ for name,digest in manifest['expected'].items():
     if sha((web/name).read_bytes())!=digest:
         raise ValueError('Source mismatch: '+name)
 print('All',len(assets),'assets and all Web files verified.')
+
+# Paired simulator runs only. Keep both reference files immutable and
+# pinned to the previously deployed 1.0.0 bundle (0c612fd7). The other
+# web resources and the measurement script are shared by both arms.
+html=(web/'index.html').read_text()
+for original,source in [('Host.css','Host-caab41f89b89.css'),('Orbidue.js','Orbidue-71ff004dae86.js')]:
+    reference='Reference73'+Path(original).suffix
+    (web/reference).write_bytes(assets[source])
+    assert html.count('"'+original+'"')==1
+    html=html.replace('"'+original+'"','"'+reference+'"')
+(web/'Reference73.html').write_text(html)

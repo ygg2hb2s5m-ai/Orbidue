@@ -84,7 +84,7 @@ final class OrbidueController: UIViewController, WKNavigationDelegate, WKUIDeleg
             spinner.centerXAnchor.constraint(equalTo: safe.centerXAnchor),
             spinner.centerYAnchor.constraint(equalTo: safe.centerYAnchor)
         ])
-        load(webRoot.appendingPathComponent("index.html"))
+        load(webRoot.appendingPathComponent(entryName))
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -115,11 +115,21 @@ final class OrbidueController: UIViewController, WKNavigationDelegate, WKUIDeleg
         setNeedsStatusBarAppearanceUpdate()
     }
 
+    private var entryName: String {
+        #if DEBUG && targetEnvironment(simulator)
+        let arguments = ProcessInfo.processInfo.arguments
+        if arguments.contains("-MeasureFrames") && arguments.contains("-ReferenceMotion73") {
+            return "Reference73.html"
+        }
+        #endif
+        return "index.html"
+    }
+
     /// Limit top-level navigation and the native bridge to the single bundled entry point.
     func isPage(_ url: URL?) -> Bool {
         guard let url, url.isFileURL else { return false }
         let path = url.standardizedFileURL.resolvingSymlinksInPath().path
-        return path == webRoot.appendingPathComponent("index.html").standardizedFileURL.resolvingSymlinksInPath().path
+        return path == webRoot.appendingPathComponent(entryName).standardizedFileURL.resolvingSymlinksInPath().path
     }
 
     private func load(_ url: URL) {

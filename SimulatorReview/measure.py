@@ -14,17 +14,25 @@ reports=[]
 errors=[]
 poses=os.getenv('POSES','standard,compact,regular,table').split(',')
 assert poses and set(poses)<={'standard','compact','regular','table'}
-for pose in poses:
-    for cover in ['hole','moon']:
+# Each cover runs back to back in the same Simulator, in opposite order
+# for the two covers in each layout. Each launch gets a fresh WK data store.
+reference_reports=[]
+for index,pose in enumerate(poses):
+    for cover,reference in [('hole', True),('hole', False),('moon',False),('moon',True)]:
+        if index%2:
+            reference=not reference
+        group=reference_reports if reference else reports
+        arm='reference' if reference else 'candidate'
         path=container/'Documents'/('frames-'+pose+'-'+cover+'.json')
         cmd=sim+['launch','--terminate-running-process',device,bundle,'-MeasureFrames','-pose-'+pose,'-cover-'+cover]
+        if reference: cmd.append('-ReferenceMotion73')
         if pose!='standard':
             cmd.append('-Duo')
         # The first launch on a newly booted runner can block simctl for
         # over 50s. Only retry launch faults, never a reported test failure.
         for attempt in range(2):
             path.unlink(missing_ok=True)
-            print("Starting",pose,cover,"attempt",attempt+1)
+            print("Starting",arm,pose,cover,"attempt",attempt+1)
             try:
                 subprocess.run(cmd,check=True,timeout=150 if not reports else 85)
                 limit=time.monotonic()+75
@@ -50,7 +58,10 @@ for pose in poses:
                 break
             continue
         data=json.loads(path.read_text())
-        (dest/path.name).write_bytes(path.read_bytes())
+        name='before-'+path.name if reference else path.name
+        (dest/name).write_bytes(path.read_bytes())
+        entry='Reference73.html' if reference else 'index.html'
+        if data.get('entryPoint')!=entry:errors.append((pose,cover,arm,'Wrong entry page'))
         repeated=data.get('repeat',{})
         for record in [data, repeated]:
             print('FRAMES',json.dumps({k:v for k,v in record.items() if k not in ['intervalsMs','metal','repeat']},sort_keys=True))
@@ -62,7 +73,7 @@ for pose in poses:
         elif cover=='hole' and len(data.get('checks',[]))!=13:
             errors.append((pose,cover,'Interaction checks not run'))
         else:
-            reports.append(data)
+            group.append(data)
     if len(errors)>=2 and not reports:
         break
 with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as summary:
@@ -75,7 +86,15 @@ with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as summary:
     for row in reports:
         if row.get('checks'):
             print('-',row['pose'],len(row['checks']),'checks:',', '.join(row['checks']),file=summary)
-if errors or len(reports)!=2*len(poses):
+for row in reference_reports:
+    again=row.get('repeat',{})
+    test=again.get('interrupt',{})
+    if not all(test.get(k) for k in ('ok','hit','inTail','secondReady')) or (row['cover']=='hole' and not again.get('keyUndo')):
+        errors.append((row['pose'],row['cover'],'reference checks incomplete'))
+    for sample in (row,again):
+        if sample.get('metal',{}).get('errors',0):
+            errors.append((row['pose'],row['cover'],'reference Metal failure'))
+if errors or len(reports)!=2*len(poses) or len(reference_reports)!=len(reports):
     raise SystemExit(str(errors))
 def intervals(row):
     stamps = sorted(row.get('intervalsMs', []))
@@ -140,3 +159,17 @@ with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as summary:
             errors.append((layout, "Native card never attached", reasons))
 if errors:
     raise SystemExit(str(errors))
+
+with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as summary:
+    print('\n### Same simulator comparison · reference → candidate (ms)\n',file=summary)
+    print('First callback after the new card, then interval to the next callback. Undo is measured up to the second WebKit callback.\n',file=summary)
+    print('|Layout|Cover|Next delay (cold, repeat)|Next gap (cold, repeat)|Undo during tail|',file=summary)
+    print('|---|---|---|---|---|',file=summary)
+    ref={(x['pose'],x['cover']):x for x in reference_reports}
+    for row in reports:
+        key=(row['pose'],row['cover'])
+        old=ref[key]
+        def pair(k):
+            return ' → '.join(str(v[k])+', '+str(v['repeat'][k]) for v in (old,row))
+        undo=' → '.join(str(v['repeat']['interrupt']['twoFramesMs']) for v in (old,row))
+        print('|','|'.join([*key,pair('nextDelayMs'),pair('nextGapMs'),undo]),'|',file=summary)

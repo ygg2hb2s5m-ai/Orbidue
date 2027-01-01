@@ -10,6 +10,7 @@
     finished=true;
     out.error=error?String(error):'';
     out.ok=!error;
+    out.entryPoint=location.pathname.split('/').pop();
     window.webkit.messageHandlers.frameReport.postMessage(out);
   }
   const wait=ms=>new Promise(r=>setTimeout(r,ms));
@@ -146,6 +147,17 @@
     out.nextDelayMs=next>=0?round(arrivals[next]-handoffAt):null;
     out.nextGapMs=next>=0&&next+1<arrivals.length?round(arrivals[next+1]-arrivals[next]):null;
   }
+  // Posted once from the first frame, without geometry or style reads.
+  // This is an event-loop checkpoint only, not a display timestamp.
+  function checkpoint(record,key,start){
+    setTimeout(()=>{record[key]=round(performance.now()-start)},0);
+  }
+  function panelWitness(){
+    if(pose!=='table')return ()=>null;
+    const panel=q('#dc-view');
+    const before=Array.from(panel.children);
+    return ()=>({total:before.length,kept:before.filter(el=>el.parentNode===panel).length});
+  }
   // DOM readiness is observable without forcing layout. It does not imply
   // that the frame has been composited or presented by the display.
   function restoredDOM(selector){
@@ -189,6 +201,7 @@
     const hit=document.elementFromPoint(box.left+box.width/2,box.top+box.height/2);
     // Reuse the clean layout from the existing button hit test.
     const next=q(selector),beforeCardInView=inPort(next),undoInView=inPort(undo);
+    const restoredPanels=panelWitness();
     const t=performance.now();
     const test=out.interrupt={inTail:!!stage,hit:!!hit&&undo.contains(hit),tapMs:round(t-start),
       beforeCardInView,undoInView,beforeId:next?.dataset.id||''};
@@ -203,6 +216,7 @@
     await new Promise(r=>requestAnimationFrame(()=>{
       first=performance.now();
       requestAnimationFrame(r);
+      checkpoint(test,'afterFirstTaskMs',first);
       test.firstReady=restoredDOM(selector);
     }));
     const second=performance.now();
@@ -211,6 +225,7 @@
     test.afterClickMs=round(first-returned);
     test.frameGapMs=round(second-first);
     test.secondReady=restoredDOM(selector);
+    test.panels=restoredPanels();
     test.reusedFace=!!outgoing&&outgoing===q(selector);
     test.reusedArt=!!art&&art===q(selector)?.querySelector('orbidue-cover');
     test.reusedSurface=surface?surface===q(selector)?.querySelector('canvas.orb54-body'):null;
@@ -319,6 +334,7 @@
     };
     const monitor=new MutationObserver(observe);
     monitor.observe(phone,{childList:true,subtree:true,attributes:true,attributeFilter:['inert','hidden','data-afterglow','data-prepaint','data-engine']});
+    const incomingPanels=panelWitness();
     const started=performance.now();
     t0=started;
     confirm.click();
@@ -339,6 +355,7 @@
           if(out.nextMs==null&&out.handoffMs!=null&&q(nextSelector)?.textContent.includes('Bravo')){
             next=arrivals.length-1;
             out.nextMs=round(now);
+            checkpoint(out,'nextTaskMs',t0+now);
           }
           if(surface&&!surface.parentNode&&stage.isConnected&&!out.fallbackMs){
             out.fallbackMs=round(now);
@@ -350,6 +367,7 @@
       requestAnimationFrame(sample);
     });
     monitor.disconnect();
+    out.panels=incomingPanels();
     const gaps=stamps.slice(1).map((v,i)=>v-stamps[i]);
     out.frames=stamps.length;
     out.firstRafMs=round(stamps[0]-t0);
@@ -407,7 +425,9 @@
     expect(back?.dataset.id==='item0' && back.dataset.paint===cover+'3' &&
       back.textContent.includes('Alpha') && !back.closest('[inert]'),'Undo restored stale cover or detail');
     await new Promise(r=>requestAnimationFrame(()=>{
-      out.restoreFirstFrameMs=round(performance.now()-restoreStart);
+      const first=performance.now();
+      out.restoreFirstFrameMs=round(first-restoreStart);
+      checkpoint(out,'restoreTaskMs',first);
       requestAnimationFrame(r);
     }));
     out.restoreTwoFramesMs=round(performance.now()-restoreStart);
