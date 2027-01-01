@@ -223,11 +223,6 @@
   [
    9611,
    9612,
-   " // Resolve focus in the layout already used to restore the scroll offset.\n // Focusing after animate() forces WebKit to sample the new effect here.\n"
-  ],
-  [
-   9613,
-   9613,
    " const motion=mv(card,[{opacity:.4,transform:'translateY(12px) scale(.97)'},{opacity:1,transform:'none'}],rebound);\n // Start the quiet window at the actual animation, after any slow rebuild.\n if(motion)Orbital55.deferScene(rebound,motion);\n"
   ],
   [

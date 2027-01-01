@@ -250,12 +250,10 @@ html[data-app=Duo] .duo-canvas { touch-action:manipulation }
  -webkit-backdrop-filter:none!important;
  backdrop-filter:none!important;
 }
-/* Keep the ledger backing stable while the front card and the veil
-   trade places. On compact the tool column changes from two to four
-   controls on Undo. Warm its narrow surface while the dialog is open
-   so that change is independent of the restored, scrolled ticket. */
+/* Retain the existing compact and split backing planes across release.
+   The rail can change its controls inside the same compositing tree.
+   Avoid a new high-DPR rail allocation on every confirmation. */
 #duefold-orbit #dc-phone:not([data-pose=table]):has(>.del67-stage,#dc-notice.del67-toast:not([hidden])) #dc-content,
-#duefold-orbit #dc-phone[data-pose=compact]:has(#dc-layers[data-delete],>.del67-stage,#dc-notice.del67-toast:not([hidden])) #duo-rail,
 #duefold-orbit #dc-phone[data-pose=regular]:has(>.del67-stage,#dc-notice.del67-toast:not([hidden])) :is(#duo-side,#dc-view) {
  will-change:transform
 }
