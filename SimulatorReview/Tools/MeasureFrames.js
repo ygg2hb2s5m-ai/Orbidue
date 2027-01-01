@@ -153,7 +153,7 @@
     setTimeout(()=>{record[key]=round(performance.now()-start)},0);
   }
   function panelWitness(){
-    if(pose!=='table')return ()=>null;
+    if(pose!=='table'&&pose!=='regular')return ()=>null;
     const panel=q('#dc-view');
     const before=Array.from(panel.children);
     return ()=>({total:before.length,kept:before.filter(el=>el.parentNode===panel).length});

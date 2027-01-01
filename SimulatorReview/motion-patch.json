@@ -136,9 +136,14 @@
    " iconsWithin61(outlook);\n prepareActions71(body.content);\n"
   ],
   [
+   9539,
+   9540,
+   " mountConsole70(body.content);\n"
+  ],
+  [
    9541,
    9547,
-   " playLive(activeCard54());\n return true;\n}\n// Both directions must compare the final button attributes. A label or\n// tool class added after insertion would invalidate otherwise equal panels.\nfunction prepareActions71(root){\n for(const b of root.querySelectorAll('button[aria-label]'))if(!b.title)b.title=b.getAttribute('aria-label');\n for(const b of root.querySelectorAll('.dc-header [data-do=add],.dc-header [data-do=archiveView],.dc-header [data-do=searchDeck],.dc-actions [data-do=edit],.dc-backline [data-do=more]'))b.classList.add('r54-target');\n}\n// The carousel belongs to the lower console. Prepare it off-screen on\n// both handoffs, so the upper ticket never enters the lower scroll view.\nfunction prepareConsole70(body){\n const bar=body.querySelector('.dc-backline'),pages=body.querySelector('.orbit-pages');\n if(!bar||!body.querySelector('.dc-ticket'))return false;\n if(pages)bar.append(pages);\n bar.classList.add('del67-back');\n return true;\n}\nfunction mountConsole70(body){\n // Tabletop keeps the carousel in the header, but the single-card detail\n // needs a separate 12pt spacer. Align those slots before comparing rows.\n // Otherwise a 2 → 1 → 2 handoff discards the entire lower control pane.\n const before=view.firstElementChild,after=body.firstElementChild;\n if(before?.matches('.dc-backline.del67-back')&&after?.matches('.dc-backline.del67-back')){\n  const spacer=bar=>{\n   const el=bar.nextElementSibling;\n   return el?.matches('div:empty')&&el.style.height==='12px'?el:null;\n  };\n  const old=spacer(before),next=spacer(after);\n  if(old&&!next)old.remove();\n  if(!old&&next)before.after(next.cloneNode(false));\n }\n // A different history or note can still change the shape of the detail.\n // Keep the full projection as the source of truth in that case.\n if(view.childNodes.length!==body.childNodes.length){view.replaceChildren(body);return}\n const rows=Array.from(body.childNodes);\n rows.forEach((row,i)=>{\n  const live=view.childNodes[i];\n  if(live.isEqualNode(row))return;\n  // Only retain plain layout shells. A changed action (including its id,\n  // date or accessible label) always gets the newly rendered button.\n  if(live.nodeName==='DIV'&&row.nodeName==='DIV'&&live.className===row.className&&\n     live.attributes.length===1&&row.attributes.length===1&&\n     live.matches('.dc-panel,.dc-actions,.dc-backline')){\n   const children=Array.from(row.childNodes);\n   children.forEach((child,j)=>{\n    const old=live.childNodes[j];\n    if(!old)live.append(child);\n    else if(!old.isEqualNode(child))old.replaceWith(child);\n   });\n   while(live.childNodes.length>children.length)live.lastChild.remove();\n  }else live.replaceWith(row);\n"
+   " playLive(activeCard54());\n return true;\n}\n// Both directions must compare the final button attributes. A label or\n// tool class added after insertion would invalidate otherwise equal panels.\nfunction prepareActions71(root){\n for(const b of root.querySelectorAll('button[aria-label]'))if(!b.title)b.title=b.getAttribute('aria-label');\n for(const b of root.querySelectorAll('.dc-header [data-do=add],.dc-header [data-do=archiveView],.dc-header [data-do=searchDeck],.dc-actions [data-do=edit],.dc-backline [data-do=more]'))b.classList.add('r54-target');\n}\n// The carousel belongs to the lower console. Prepare it off-screen on\n// both handoffs, so the upper ticket never enters the lower scroll view.\nfunction prepareConsole70(body){\n const bar=body.querySelector('.dc-backline'),pages=body.querySelector('.orbit-pages');\n if(!bar||!body.querySelector('.dc-ticket'))return false;\n if(pages)bar.append(pages);\n bar.classList.add('del67-back');\n return true;\n}\nfunction mountConsole70(body){\n // Tabletop keeps the carousel in the header, but the single-card detail\n // needs a separate 12pt spacer. Align those slots before comparing rows.\n // Otherwise a 2 → 1 → 2 handoff discards the entire lower control pane.\n const before=view.firstElementChild,after=body.firstElementChild;\n if(before?.matches('.dc-backline.del67-back')&&after?.matches('.dc-backline.del67-back')){\n  const spacer=bar=>{\n   const el=bar.nextElementSibling;\n   return el?.matches('div:empty')&&el.style.height==='12px'?el:null;\n  };\n  const old=spacer(before),next=spacer(after);\n  if(old&&!next)old.remove();\n  if(!old&&next)before.after(next.cloneNode(false));\n }\n // A different history or note can still change the shape of the detail.\n // Keep the full projection as the source of truth in that case.\n if(view.childNodes.length!==body.childNodes.length){view.replaceChildren(body);return}\n const rows=Array.from(body.childNodes);\n rows.forEach((row,i)=>{\n  const live=view.childNodes[i];\n  // The optical surface owns its canvas, landing animation and focus.\n  // Keep only identical passive markup and delegated action controls.\n  if(row.matches?.('.dc-ticket')){live.replaceWith(row);return}\n  if(live.isEqualNode(row))return;\n  // Only retain plain layout shells. A changed action (including its id,\n  // date or accessible label) always gets the newly rendered button.\n  if(live.nodeName==='DIV'&&row.nodeName==='DIV'&&live.className===row.className&&\n     live.attributes.length===1&&row.attributes.length===1&&\n     live.matches('.dc-panel,.dc-actions,.dc-backline')){\n   const children=Array.from(row.childNodes);\n   children.forEach((child,j)=>{\n    const old=live.childNodes[j];\n    if(!old)live.append(child);\n    else if(!old.isEqualNode(child))old.replaceWith(child);\n   });\n   while(live.childNodes.length>children.length)live.lastChild.remove();\n  }else live.replaceWith(row);\n"
   ],
   [
    9548,
@@ -211,14 +216,19 @@
    "    if(!prepareConsole70(candidate.detail))return;\n"
   ],
   [
+   9782,
+   9783,
+   "   mountConsole70(detail);\n"
+  ],
+  [
    9819,
    9819,
-   "  }else if(!duoQueued&&performance.now()<start+release-100&&\n    document.fonts?.status!=='loading'&&face.clientWidth){\n   // Size the incoming amount and renewal badge behind the opaque sky.\n   // Avoid forcing layout on the visible landing and first Undo frames.\n   fitReadouts26(face);\n   prepared.fittedFace=face;\n"
+   "   // Position the successor under the opaque veil, before the rail is\n   // interactive. Never override a scroll made after the release.\n   if(regular&&!duoQueued&&prepared.incoming?.isConnected&&\n      performance.now()<start+release-100&&document.fonts?.status!=='loading'){\n    const cell=prepared.incoming,viewport=duoSide.getBoundingClientRect();\n    const bounds=cell.getBoundingClientRect();\n    if(viewport.height&&bounds.height){\n     if(bounds.top<viewport.top||bounds.bottom>viewport.bottom)\n      cell.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});\n     prepared.railAligned=true;\n    }\n   }\n  }else if(!duoQueued&&performance.now()<start+release-100&&\n    document.fonts?.status!=='loading'&&face.clientWidth){\n   // Size the incoming amount and renewal badge behind the opaque sky.\n   // Avoid forcing layout on the visible landing and first Undo frames.\n   fitReadouts26(face);\n   prepared.fittedFace=face;\n"
   ],
   [
    9825,
    9826,
-   "  if(old){\n   old.style.display='none';\n   // The selected outline changes the full cell backing. Paint it while\n   // the rail is inert, keeping the live selection for the commit check.\n   const cells=prepared.rail.querySelectorAll('.dr-cell');\n   for(const cell of cells)if(cell.dataset.id===next.id){\n    cell.setAttribute('data-incoming70','');\n    break;\n   }\n  }\n"
+   "  if(old){\n   old.style.display='none';\n   // The selected outline changes the full cell backing. Paint it while\n   // the rail is inert, keeping the live selection for the commit check.\n   const cells=prepared.rail.querySelectorAll('.dr-cell');\n   for(const cell of cells)if(cell.dataset.id===next.id){\n    cell.setAttribute('data-incoming70','');\n    prepared.incoming=cell;\n    break;\n   }\n  }\n"
   ],
   [
    9844,
@@ -243,7 +253,7 @@
   [
    9909,
    9909,
-   "   view.replaceChildren(body);\n"
+   "   mountConsole70(body);\n"
   ],
   [
    9910,
@@ -251,9 +261,24 @@
    ""
   ],
   [
+   9920,
+   9920,
+   " let locate=regular&&!prepared.railAligned;\n const moved=()=>{locate=false};\n if(locate)duoSide.addEventListener('scroll',moved,{passive:true,once:true});\n"
+  ],
+  [
+   9921,
+   9921,
+   "  if(regular&&!prepared.railAligned)duoSide.removeEventListener('scroll',moved);\n"
+  ],
+  [
    9922,
    9924,
    "  if(table){\n   if(prepared.fittedFace!==current)fitReadouts26(duoSide);\n   fitAmounts46(view);\n  }else{\n"
+  ],
+  [
+   9936,
+   9937,
+   "    const el=locate&&duoSide.querySelector('.dr-cell[aria-pressed=true]');\n"
   ],
   [
    9984,
