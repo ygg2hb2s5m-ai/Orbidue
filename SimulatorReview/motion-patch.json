@@ -56,6 +56,16 @@
    "  if(!slot)return;\n  if(slot.native){\n   if(!slot.token||slot.primed!==origin(slot))warmPlate70(card,slot);\n   return;\n  }\n  if(performance.now()-slot.inkAt<140||!card.querySelector('canvas.orb54-body'))return;\n"
   ],
   [
+   9260,
+   9260,
+   "   // Only the native surface now paints this card. Retire the duplicate\n   // transform and its backing store without touching the scrim clock.\n   plan.liftPlayer?.cancel();plan.liftPlayer=null;\n   node.remove();\n"
+  ],
+  [
+   9291,
+   9291,
+   "   if(plan.native)plan.liftPlayer=players[0];\n"
+  ],
+  [
    9405,
    9409,
    "  // Do not make WebKit replace the table card while Metal is still\n  // waiting for its first drawable. Bound this wait on the original clock,\n  // leaving time to lay out the successor even if the reply never comes.\n  function prepareUI(){\n   const elapsed=performance.now()-start;\n   if(handedOff||finished||elapsed>=release-155)return;\n   if(plan.native&&canvas.dataset.engine==='pending'&&elapsed<release-280){\n    primeUI=setTimeout(prepareUI,Math.min(32,release-280-elapsed));\n    return;\n"
@@ -64,6 +74,11 @@
    9410,
    9411,
    "   try{stageNext62(plan.prepared,stage,veil,start,release)}\n   catch{plan.prepared.stale=true}\n  }\n  if(plan.prepared)primeUI=setTimeout(prepareUI,Math.max(0,\n   (s.family&&!plan.native?95:s.clock.travel+16)-setup));\n"
+  ],
+  [
+   9466,
+   9467,
+   "    // This plate is sampled back for particle colours before the lift.\n    // Keep it read-friendly instead of staging another render target.\n    const surface=plate.getContext('2d',{alpha:false,willReadFrequently:true});\n"
   ],
   [
    9493,
@@ -76,9 +91,19 @@
    " const fadeIn=mv(layer.firstElementChild,[{opacity:0},{opacity:1}],180);\n // Do not transform the upper capture rect as the lower controls arrive.\n // Both halves still fade in with the mask on the same timeline.\n const arriving=duoPose==='table'?sheet.querySelector('.del67-decision'):sheet;\n const entrance=mv(arriving,[{transform:'translateY(12px) scale(.98)'},{transform:'none'}],240);\n // The stationary upper face is ready once the 180ms fade finishes.\n // The lower controls can still be moving without changing the crop.\n Space44.warm(thumbnail,duoPose==='table'?fadeIn:entrance);\n"
   ],
   [
-   9550,
-   9550,
-   "// Both directions must compare the final button attributes. A label or\n// tool class added after insertion would invalidate otherwise equal panels.\nfunction prepareActions71(root){\n for(const b of root.querySelectorAll('button[aria-label]'))if(!b.title)b.title=b.getAttribute('aria-label');\n for(const b of root.querySelectorAll('.dc-header [data-do=add],.dc-header [data-do=archiveView],.dc-header [data-do=searchDeck],.dc-actions [data-do=edit],.dc-backline [data-do=more]'))b.classList.add('r54-target');\n}\n// The carousel belongs to the lower console. Prepare it off-screen on\n// both handoffs, so the upper ticket never enters the lower scroll view.\nfunction prepareConsole70(body){\n const bar=body.querySelector('.dc-backline'),pages=body.querySelector('.orbit-pages');\n if(!bar||!body.querySelector('.dc-ticket'))return false;\n if(pages)bar.append(pages);\n bar.classList.add('del67-back');\n return true;\n}\nfunction mountConsole70(body){\n // Keep identical panels and their painted icons in place. Compare the\n // complete subtree, including action IDs, dates and accessible labels.\n // Different notes, history or single-card layouts can change row count.\n if(view.childNodes.length===body.childNodes.length){\n  const rows=Array.from(body.childNodes);\n  rows.forEach((row,i)=>{\n   const live=view.childNodes[i];\n   if(!live.isEqualNode(row))live.replaceWith(row);\n  });\n }else view.replaceChildren(body);\n}\n"
+   9534,
+   9534,
+   " prepareActions71(body.content);\n"
+  ],
+  [
+   9541,
+   9548,
+   " playLive(activeCard54());\n"
+  ],
+  [
+   9549,
+   9549,
+   "}\n// Both directions must compare the final button attributes. A label or\n// tool class added after insertion would invalidate otherwise equal panels.\nfunction prepareActions71(root){\n for(const b of root.querySelectorAll('button[aria-label]'))if(!b.title)b.title=b.getAttribute('aria-label');\n for(const b of root.querySelectorAll('.dc-header [data-do=add],.dc-header [data-do=archiveView],.dc-header [data-do=searchDeck],.dc-actions [data-do=edit],.dc-backline [data-do=more]'))b.classList.add('r54-target');\n}\n// The carousel belongs to the lower console. Prepare it off-screen on\n// both handoffs, so the upper ticket never enters the lower scroll view.\nfunction prepareConsole70(body){\n const bar=body.querySelector('.dc-backline'),pages=body.querySelector('.orbit-pages');\n if(!bar||!body.querySelector('.dc-ticket'))return false;\n if(pages)bar.append(pages);\n bar.classList.add('del67-back');\n return true;\n}\nfunction mountConsole70(body){\n // Keep identical panels and their painted icons in place. Compare the\n // complete subtree, including action IDs, dates and accessible labels.\n // Different notes, history or single-card layouts can change row count.\n if(view.childNodes.length===body.childNodes.length){\n  const rows=Array.from(body.childNodes);\n  rows.forEach((row,i)=>{\n   const live=view.childNodes[i];\n   if(!live.isEqualNode(row))live.replaceWith(row);\n  });\n }else view.replaceChildren(body);\n"
   ],
   [
    9563,
@@ -101,6 +126,11 @@
    "  if(!table)detail54();\n  syncRight54();\n  if(!table)for(const b of view.querySelectorAll('button[aria-label]'))if(!b.title)b.title=b.getAttribute('aria-label');\n"
   ],
   [
+   9573,
+   9577,
+   " // Finish sizing with the feedback slot already in its restored state.\n"
+  ],
+  [
    9582,
    9584,
    " if(!saved||busy||notice.hidden||layer.firstChild)return false;\n // A stale receipt must not invite a second tap or resurrect a deleted book.\n if(Date.now()>=saved.until||allItems37().some(t=>t.id===saved.t.id)||\n    !library37.books.some(book=>book.id===saved.t.bookId)){\n  clearTimeout(toastTimer);clearTimeout(undoFade42);tabSize42?.disconnect();\n  undo=null;notice.hidden=true;notice.classList.remove('is-leaving','del67-toast','restored70');\n  notice.replaceChildren();\n  return false;\n }\n"
@@ -118,7 +148,7 @@
   [
    9608,
    9608,
-   " // Reuse the floating status slot before resolving scroll and focus.\n // A normal in-flow notice would resize both panes twice.\n if(selected===t.id)toast(english51()?label59(\"Card restored\"):(traditional51()?'已恢復卡片':'已恢复卡片'),'','',1400,true);\n"
+   " // Reuse the floating status slot before resolving scroll and focus.\n // A normal in-flow notice would resize both panes twice.\n if(selected===t.id)toast(english51()?label59(\"Card restored\"):(traditional51()?'已恢復卡片':'已恢复卡片'),'','',1400,true);\n // Fit only the restored readouts. Keep all feedback, action and panel\n // mutations in the same write batch before the first layout read. A\n // normal rebuild already sizes the entire view, including other routes.\n if(reused){\n  fitLocalization46(view);\n  fitReadouts26(view);\n  if(duoPose==='table')fitReadouts26(duoSide);\n  if(duoPose==='regular')fitAmounts46(duoSide.querySelector('.oo-outlook'));\n }\n"
   ],
   [
    9611,
@@ -183,6 +213,11 @@
  ],
  "Stellar55.js": [
   [
+   1064,
+   1065,
+   "  if(paused()||frozen||!lead||!objects[lead.key]||eye.rect||nowMs()<scrollUntil||\n     device?.querySelector('.del67-sheet,.del67-stage')||nowMs()<holdUntil63)return;\n"
+  ],
+  [
    1241,
    1244,
    "let holdUntil63=0,rebound70=null;\nfunction deferScene(duration,motion){\n // Use the compositor's completion when available, with a bounded\n // timeout for suspended tabs. Superseded restores cannot wake a new one.\n rebound70=motion||null;\n holdUntil63=nowMs()+duration+(motion?.finished?250:0);\n if(!motion?.finished)return;\n const release=()=>{\n  if(rebound70!==motion)return;\n  rebound70=null;holdUntil63=0;schedule();\n };\n motion.finished.then(release,release);\n"
@@ -190,7 +225,12 @@
   [
    1255,
    1256,
-   " if(now<holdUntil63&&!eye.rect){mode='handoff';schedule(holdUntil63-now);return}\n"
+   " // A captured decision already owns its frozen optical plate. Do not\n // demote the live WebGL lead, tear down its layer behind the scrim, or\n // switch it to another renderer on cancel. Closing the sheet calls sync.\n if(dirty&&device?.querySelector('.del67-sheet .del67-preview[data-imprinted]')){\n  mode='imprinted';lastTime=0;return;\n }\n if(now<holdUntil63&&!eye.rect){mode='handoff';schedule(holdUntil63-now);return}\n"
+  ],
+  [
+   1342,
+   1343,
+   " if(priority>1&&!node.closest('.del67-preview')&&!paused()&&!frozen&&!device?.querySelector('.del67-stage[data-afterglow]')&&nowMs()>holdUntil63&&nowMs()>scrollUntil&&!node.closest('[inert]'))Deep55.prepare?.(key);\n"
   ]
  ],
  "Deep55.js": [
