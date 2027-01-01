@@ -250,7 +250,9 @@ html[data-app=Duo] .duo-canvas { touch-action:manipulation }
  -webkit-backdrop-filter:none!important;
  backdrop-filter:none!important;
 }
-#duefold-orbit #dc-phone:has(>.del67-stage,#dc-notice.del67-toast:not([hidden])) #dc-content {
+/* On split displays the two scroll hosts already own separate surfaces.
+   Do not promote an additional device-sized grid on every handoff. */
+#duefold-orbit #dc-phone:not([data-pose=table],[data-pose=regular]):has(>.del67-stage,#dc-notice.del67-toast:not([hidden])) #dc-content {
  will-change:transform;
 }
 
