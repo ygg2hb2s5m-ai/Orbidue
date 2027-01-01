@@ -143,7 +143,7 @@
   [
    9510,
    9510,
-   "}\n\n// Parse a disconnected detail and its vector icons while the confirmation\n// is idle. Never retain a live canvas. Consume this once, and only when a\n// fresh read of the committed book still produces the exact same markup.\nfunction undoTemplate73(markup,saved){\n const cached=saved?.returnDetail;\n if(cached){\n  delete saved.returnDetail;\n  if(cached.markup===markup&&cached.icons===window.lucide)return cached.body;\n }\n const body=document.createElement('template');\n body.innerHTML=markup;\n iconsWithin61(body.content);\n return body;\n"
+   "}\n\n// Parse a disconnected detail and its vector icons while the confirmation\n// is idle. Never retain a live canvas. Consume this once, and only when a\n// fresh read of the committed book still produces the exact same markup.\nfunction undoTemplate73(markup,saved){\n const cached=saved?.returnDetail;\n if(cached){\n  delete saved.returnDetail;\n  if(cached.markup===markup&&cached.icons===window.lucide)return cached.body;\n }\n const body=document.createElement('template');\n body.innerHTML=markup;\n iconsWithin61(body.content);\n // This template is used only for a deck detail. Install the compact\n // backline and accessible titles before connecting that subtree.\n if(duoPose==='compact'){\n  prepareActions71(body.content);\n  body.content.querySelector('.dc-backline')?.classList.add('del67-back');\n }\n if(!saved&&(duoPose==='standard'||duoPose==='compact'))rememberDetailFit75(body);\n return body;\n}\n\n// The original ticket is still mounted behind the confirmation sheet.\n// Reuse its measured badge and height only on an identical, single-pane\n// return. A condensed date or fitted amount takes the full sizing path.\nfunction rememberDetailFit75(body){\n if(document.fonts?.status!=='loaded')return;\n const live=view.querySelector(':scope > .dc-ticket.is-open');\n const face=body.content.querySelector('.dc-ticket');\n if(!live||!face||live.dataset.id!==face.dataset.id||\n    view.textContent!==body.content.textContent||view.querySelector('[style*=\"--fit46\"],.range26'))return;\n const before=live.querySelector('.badge26'),after=face.querySelector('.badge26');\n if(!before||!after||before.dataset.original||!before.clientWidth)return;\n if(before.style.fontSize)after.style.fontSize=before.style.fontSize;\n if(before.closest('.tight26'))after.closest('.oo-next').classList.add('tight26');\n if(live.style.minHeight)face.style.minHeight=live.style.minHeight;\n body.measured75={width:view.clientWidth,ratio:window.devicePixelRatio};\n"
   ],
   [
    9526,
@@ -168,7 +168,7 @@
   [
    9541,
    9547,
-   " playLive(activeCard54());\n return true;\n}\n// Both directions must compare the final button attributes. A label or\n// tool class added after insertion would invalidate otherwise equal panels.\nfunction prepareActions71(root){\n for(const b of root.querySelectorAll('button[aria-label]'))if(!b.title)b.title=b.getAttribute('aria-label');\n for(const b of root.querySelectorAll('.dc-header [data-do=add],.dc-header [data-do=archiveView],.dc-header [data-do=searchDeck],.dc-actions [data-do=edit],.dc-backline [data-do=more]'))b.classList.add('r54-target');\n}\n// The carousel belongs to the lower console. Prepare it off-screen on\n// both handoffs, so the upper ticket never enters the lower scroll view.\nfunction prepareConsole70(body){\n const bar=body.querySelector('.dc-backline'),pages=body.querySelector('.orbit-pages');\n if(!bar||!body.querySelector('.dc-ticket'))return false;\n if(pages)bar.append(pages);\n bar.classList.add('del67-back');\n return true;\n}\nfunction mountConsole70(body){\n // Tabletop keeps the carousel in the header, but the single-card detail\n // needs a separate 12pt spacer. Align those slots before comparing rows.\n // Otherwise a 2 → 1 → 2 handoff discards the entire lower control pane.\n const before=view.firstElementChild,after=body.firstElementChild;\n if(before?.matches('.dc-backline.del67-back')&&after?.matches('.dc-backline.del67-back')){\n  const spacer=bar=>{\n   const el=bar.nextElementSibling;\n   return el?.matches('div:empty')&&el.style.height==='12px'?el:null;\n  };\n  const old=spacer(before),next=spacer(after);\n  if(old&&!next)old.remove();\n  if(!old&&next)before.after(next.cloneNode(false));\n }\n // A different history or note can still change the shape of the detail.\n // Keep the full projection as the source of truth in that case.\n if(view.childNodes.length!==body.childNodes.length){view.replaceChildren(body);return}\n const rows=Array.from(body.childNodes);\n rows.forEach((row,i)=>{\n  const live=view.childNodes[i];\n  // The optical surface owns its canvas, landing animation and focus.\n  // Keep only identical passive markup and delegated action controls.\n  if(row.matches?.('.dc-ticket')){live.replaceWith(row);return}\n  if(live.isEqualNode(row))return;\n  // Only retain plain layout shells. A changed action (including its id,\n  // date or accessible label) always gets the newly rendered button.\n  if(live.nodeName==='DIV'&&row.nodeName==='DIV'&&live.className===row.className&&\n     live.attributes.length===1&&row.attributes.length===1&&\n     live.matches('.dc-panel,.dc-actions,.dc-backline')){\n   const children=Array.from(row.childNodes);\n   children.forEach((child,j)=>{\n    const old=live.childNodes[j];\n    if(!old)live.append(child);\n    else if(!old.isEqualNode(child))old.replaceWith(child);\n   });\n   while(live.childNodes.length>children.length)live.lastChild.remove();\n  }else live.replaceWith(row);\n"
+   " playLive(activeCard54());\n return true;\n}\n// Both directions must compare the final button attributes. A label or\n// tool class added after insertion would invalidate otherwise equal panels.\nfunction prepareActions71(root){\n for(const b of root.querySelectorAll('button[aria-label]'))if(!b.title)b.title=b.getAttribute('aria-label');\n for(const b of root.querySelectorAll('.dc-header [data-do=add],.dc-header [data-do=archiveView],.dc-header [data-do=searchDeck],.dc-actions [data-do=edit],.dc-backline [data-do=more]'))b.classList.add('r54-target');\n}\n// The carousel belongs to the lower console. Prepare it off-screen on\n// both handoffs, so the upper ticket never enters the lower scroll view.\nfunction prepareConsole70(body){\n const bar=body.querySelector('.dc-backline'),pages=body.querySelector('.orbit-pages');\n if(!bar||!body.querySelector('.dc-ticket'))return false;\n if(pages)bar.append(pages);\n bar.classList.add('del67-back');\n return true;\n}\nfunction mountConsole70(body){\n // Tabletop keeps the carousel in the header, but the single-card detail\n // needs a separate 12pt spacer. Align those slots before comparing rows.\n // Otherwise a 2 → 1 → 2 handoff discards the entire lower control pane.\n const before=view.firstElementChild,after=body.firstElementChild;\n const table=before?.matches('.dc-backline.del67-back')&&after?.matches('.dc-backline.del67-back');\n if(table){\n  const spacer=bar=>{\n   const el=bar.nextElementSibling;\n   return el?.matches('div:empty')&&el.style.height==='12px'?el:null;\n  };\n  const old=spacer(before),next=spacer(after);\n  if(old&&!next)old.remove();\n  if(!old&&next)before.after(next.cloneNode(false));\n }\n if(view.childNodes.length!==body.childNodes.length&&!table){view.replaceChildren(body);return}\n const rows=Array.from(body.childNodes);\n if(table){\n  // History, notes and family sharing are optional. Align just those\n  // panels between the action bar and Delete. Replacing the whole lower\n  // pane at release evicts even unchanged controls and their SVG layers.\n  const panels=nodes=>{\n   // detail() emits schedule, sharing, notes and history in that order.\n   const map=new Map();\n   let prior=-1;\n   for(const el of nodes)if(el.className==='dc-panel'){\n    const tail=el.lastElementChild,action=tail?.dataset.do;\n    const key=action==='family'?1:tail?.className==='dc-pair'?2:\n     tail?.className==='dc-line'&&action?.startsWith('bill:')?3:0;\n    if(key<=prior)return null;\n    prior=key;\n    map.set(key,el);\n   }\n   return map;\n  };\n  const live=panels(view.childNodes),fresh=panels(rows),end=view.lastElementChild;\n  if(!live||!fresh||end?.dataset.do!=='remove'||body.lastElementChild?.dataset.do!=='remove'||\n     view.childNodes.length-live.size!==rows.length-fresh.size){view.replaceChildren(body);return}\n  for(const [key,node] of live)if(!fresh.has(key))node.remove();\n  let anchor=end;\n  for(const [key,node] of Array.from(fresh).reverse()){\n   if(!live.has(key))anchor.before(node);\n   anchor=live.get(key)||node;\n  }\n }\n rows.forEach((row,i)=>{\n  const live=view.childNodes[i];\n  // The optical surface owns its canvas, landing animation and focus.\n  // Keep only identical passive markup and delegated action controls.\n  if(row.matches?.('.dc-ticket')){live.replaceWith(row);return}\n  if(live===row||live.isEqualNode(row))return;\n  // Only retain plain layout shells. A changed action (including its id,\n  // date or accessible label) always gets the newly rendered button.\n  if(live.nodeName==='DIV'&&row.nodeName==='DIV'&&live.className===row.className&&\n     live.attributes.length===1&&row.attributes.length===1&&\n     live.matches('.dc-panel,.dc-actions,.dc-backline')){\n   const children=Array.from(row.childNodes);\n   children.forEach((child,j)=>{\n    const old=live.childNodes[j];\n    if(!old)live.append(child);\n    else if(!old.isEqualNode(child))old.replaceWith(child);\n   });\n   while(live.childNodes.length>children.length)live.lastChild.remove();\n  }else live.replaceWith(row);\n"
   ],
   [
    9548,
@@ -187,18 +187,8 @@
   ],
   [
    9568,
-   9569,
-   " if(table){\n  duoSide.replaceChildren(face);\n  mountConsole70(body.content);\n }else view.replaceChildren(body.content);\n"
-  ],
-  [
-   9570,
-   9572,
-   "  if(!table)detail54();\n  syncRight54();\n  if(!table)for(const b of view.querySelectorAll('button[aria-label]'))if(!b.title)b.title=b.getAttribute('aria-label');\n"
-  ],
-  [
-   9573,
    9577,
-   " // Finish sizing with the feedback slot already in its restored state.\n"
+   " if(table){\n  duoSide.replaceChildren(face);\n  mountConsole70(body.content);\n }else view.replaceChildren(body.content);\n if(isDuo)syncRight54();\n saved.measured75=body.measured75;\n // Finish sizing with the feedback slot already in its restored state.\n"
   ],
   [
    9582,
@@ -228,11 +218,16 @@
   [
    9608,
    9608,
-   " // Reuse the floating status slot before resolving scroll and focus.\n // A normal in-flow notice would resize both panes twice.\n if(selected===t.id)toast(english51()?label59(\"Card restored\"):(traditional51()?'已恢復卡片':'已恢复卡片'),'','',1400,true);\n // Fit only the restored readouts. Keep all feedback, action and panel\n // mutations in the same write batch before the first layout read. A\n // normal rebuild already sizes the entire view, including other routes.\n if(reused){\n  fitLocalization46(view);\n  fitReadouts26(view);\n  if(duoPose==='table')fitReadouts26(duoSide);\n  if(duoPose==='regular')fitAmounts46(duoSide.querySelector('.oo-outlook'));\n }\n"
+   " // Reuse the floating status slot before resolving scroll and focus.\n // A normal in-flow notice would resize both panes twice.\n if(selected===t.id)toast(english51()?label59(\"Card restored\"):(traditional51()?'已恢復卡片':'已恢复卡片'),'','',1400,true);\n // Fit only the restored readouts. Keep all feedback, action and panel\n // mutations in the same write batch before the first layout read. A\n // normal rebuild already sizes the entire view, including other routes.\n if(reused){\n  const measured=saved.measured75;\n  if(!measured||measured.ratio!==window.devicePixelRatio||\n     document.fonts?.status!=='loaded'||measured.width!==view.clientWidth){\n   fitLocalization46(view);\n   fitReadouts26(view);\n  }\n  if(duoPose==='table')fitReadouts26(duoSide);\n  if(duoPose==='regular')fitAmounts46(duoSide.querySelector('.oo-outlook'));\n }\n"
   ],
   [
    9611,
    9612,
+   " // Resolve focus in the layout already used to restore the scroll offset.\n // Focusing after animate() forces WebKit to sample the new effect here.\n"
+  ],
+  [
+   9613,
+   9613,
    " const motion=mv(card,[{opacity:.4,transform:'translateY(12px) scale(.97)'},{opacity:1,transform:'none'}],rebound);\n // Start the quiet window at the actual animation, after any slow rebuild.\n if(motion)Orbital55.deferScene(rebound,motion);\n"
   ],
   [
@@ -259,6 +254,16 @@
    9793,
    9795,
    " // A narrow timeline's first ticket may be a closed strip or even an\n // unhydrated placeholder. Track the exact card that will be interactive.\n const face=origin.querySelector(regular||table?'.dc-ticket':'.dc-slot.is-hero .dc-ticket');\n if(!face||face.dataset.id!==String(next.id)){prepared.stale=true;return}\n"
+  ],
+  [
+   9796,
+   9796,
+   " phone.setAttribute('data-prepaint','');\n"
+  ],
+  [
+   9803,
+   9804,
+   ""
   ],
   [
    9819,
@@ -349,6 +354,11 @@
    10074,
    10074,
    " const keyboard=watchUndoFocus72(trigger,event);\n"
+  ],
+  [
+   10097,
+   10097,
+   "  // The lower pane was inert during the lift. If it was already at the\n  // top, don't race a new scroll or immediate Undo with a late RAF write.\n  if(prepared?.mounted&&duoPose==='table'&&!origin.scroll)prepared.anchored=true;\n"
   ],
   [
    10101,

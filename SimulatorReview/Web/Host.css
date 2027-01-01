@@ -250,7 +250,10 @@ html[data-app=Duo] .duo-canvas { touch-action:manipulation }
  -webkit-backdrop-filter:none!important;
  backdrop-filter:none!important;
 }
-#duefold-orbit #dc-phone:has(>.del67-stage,#dc-notice.del67-toast:not([hidden])) #dc-content {
+/* The standard flex host anchors its floating feedback. Duo already has
+   a positioned grid with independent scroll ports. Promoting their entire
+   parent allocates another device-sized surface on every delete/restore. */
+#duefold-orbit #dc-phone[data-pose=standard]:has(>.del67-stage,#dc-notice.del67-toast:not([hidden])) #dc-content {
  will-change:transform;
 }
 
@@ -260,23 +263,15 @@ html[data-app=Duo] .duo-canvas { touch-action:manipulation }
  background:rgba(17,22,35,.97);-webkit-backdrop-filter:none;backdrop-filter:none
 }
 
-/* Only warm the upper plate during tabletop confirmation. The controls
-   and main scroll container are not part of the incoming image. */
-#duefold-orbit #dc-phone[data-pose=table]:has(#dc-layers[data-delete]) #duo-side.r54-face {
+/* One uninterrupted upper plate, from the decision through Undo.
+   Leave both the lower console and the expanded split panes in their
+   own native scroll layers. Only the incoming ticket actually moves. */
+#duefold-orbit #dc-phone[data-pose=table]:has(#dc-layers[data-delete],>.del67-stage,#dc-notice.del67-toast:not([hidden])) #duo-side.r54-face {
  will-change:transform
 }
 
-/* A restored timeline and its live ticket are independent raster surfaces.
-   The lower scroll area can stay put when the upper sky starts to move. */
-#duefold-orbit #dc-phone[data-pose=table]:has(>.del67-stage,#dc-notice.del67-toast:not([hidden])) :is(#duo-side.r54-face,#dc-view) {
- will-change:transform
-}
-
-/* Warm the selected ring and the two backing stores behind the opaque
-   sky. The actual accessible selection is set only after validation. */
+/* Paint the selected ring under the veil. Change the accessible
+   selection only after validating the ledger transaction. */
 #dc-phone .dr-cell[data-incoming70] {
  box-shadow:0 0 0 2px var(--dc-canvas),0 0 0 3.5px var(--dr-tint)
-}
-#duefold-orbit #dc-phone[data-pose=regular]:has(>.del67-stage,#dc-notice.del67-toast:not([hidden])) :is(#duo-side,#dc-view) {
- will-change:transform
 }

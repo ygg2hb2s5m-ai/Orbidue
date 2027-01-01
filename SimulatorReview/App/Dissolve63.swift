@@ -252,9 +252,9 @@ private final class FrameTrace70: @unchecked Sendable {
 private final class MetalPass: DissolvePass {
     #if DEBUG && targetEnvironment(simulator)
     let trace = FrameTrace70()
-    // Keep the previous CPU gate only in the paired Simulator reference.
+    // The old callback gate is opt-in. Paired WebKit runs must share the production drawable path.
     private let referenceGate: DispatchSemaphore? =
-        ProcessInfo.processInfo.arguments.contains("-ReferenceMotion73") ? DispatchSemaphore(value: 3) : nil
+        ProcessInfo.processInfo.arguments.contains("-LegacyCallbackGate") ? DispatchSemaphore(value: 3) : nil
     #endif
     let generation = UUID()
     var layer: CALayer { surface }

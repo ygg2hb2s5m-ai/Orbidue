@@ -70,7 +70,7 @@ for index,pose in enumerate(poses):
                 errors.append((pose,cover,arm,'Unexpected sample page',record.get('phase')))
             if record.get('nativeMode','').startswith('metal'):
                 trace=record.get('metal',{})
-                expected_gate='callback' if reference else 'drawable'
+                expected_gate='drawable'
                 if trace.get('frameGate')!=expected_gate:
                     errors.append((pose,cover,arm,'Unexpected queue mode'))
                 if trace.get('completed',{}).get('frames',0)<4 or trace.get('errors'):
@@ -90,12 +90,12 @@ for index,pose in enumerate(poses):
 with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as summary:
     print('## Paired renderer check',file=summary)
     print('Same iPhone, alternating reference and current builds. One row per launch. Completions/s are Metal command completions, not display refreshes. Drops count CPU gate refusals only.',file=summary)
-    print('| Layout | Cover | Gate | Cold completions/s | Repeat completions/s | Gate drops | No drawable | Undo to 2nd web callback (ms) |',file=summary)
+    print('| Layout | Cover | Build | Cold completions/s | Repeat completions/s | Gate drops | No drawable | Undo to 2nd web callback (ms) |',file=summary)
     print('|---|---|---|---:|---:|---:|---:|---:|',file=summary)
     for row in reference_reports+reports:
         again=row.get('repeat',{})
         passes=[r.get('metal',{}) for r in (row,again)]
-        columns=[row['pose'],row['cover'],passes[0].get('frameGate','–')]
+        columns=[row['pose'],row['cover'],'reference' if any(row is v for v in reference_reports) else 'candidate']
         columns.extend(round(m.get('completed',{}).get('fps',0),1) for m in passes)
         columns.extend(sum(m.get(k,0) for m in passes) for k in ['callbackGateDrops','drawableMisses'])
         columns.append(again.get('interrupt',{}).get('twoFramesMs','–'))
