@@ -1,6 +1,8 @@
 """Run in the foreground, one launch at a time. Capture real WKWebView rAF intervals."""
 from pathlib import Path
 import json, os, subprocess, time, plistlib
+# Verify the JavaScript transaction during normal and denied storage writes.
+subprocess.run(['node','Tools/verify-undo.cjs'], check=True)
 device=os.environ['SIM_ID']
 bundle='app.orbidue.interactive'
 sim=['xcrun','simctl']
@@ -64,6 +66,15 @@ for index,pose in enumerate(poses):
         if data.get('entryPoint')!=entry:errors.append((pose,cover,arm,'Wrong entry page'))
         repeated=data.get('repeat',{})
         for record in [data, repeated]:
+            if record.get('entryPoint')!=entry:
+                errors.append((pose,cover,arm,'Unexpected sample page',record.get('phase')))
+            if record.get('nativeMode','').startswith('metal'):
+                trace=record.get('metal',{})
+                expected_gate='callback' if reference else 'drawable'
+                if trace.get('frameGate')!=expected_gate:
+                    errors.append((pose,cover,arm,'Unexpected queue mode'))
+                if trace.get('completed',{}).get('frames',0)<4 or trace.get('errors'):
+                    errors.append((pose,cover,arm,'Incomplete paired Metal pass'))
             print('FRAMES',json.dumps({k:v for k,v in record.items() if k not in ['intervalsMs','metal','repeat']},sort_keys=True))
             print('METAL',json.dumps({k:({a:b for a,b in v.items() if a!='intervalsMs'} if isinstance(v,dict) else v) for k,v in record.get('metal',{}).items() if not isinstance(v,list)}))
         if not repeated.get('ok') or (repeated.get('pose'),repeated.get('cover'))!=(pose,cover):
@@ -77,6 +88,19 @@ for index,pose in enumerate(poses):
     if len(errors)>=2 and not reports:
         break
 with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as summary:
+    print('## Paired renderer check',file=summary)
+    print('Same iPhone, alternating reference and current builds. One row per launch. Completions/s are Metal command completions, not display refreshes. Drops count CPU gate refusals only.',file=summary)
+    print('| Layout | Cover | Gate | Cold completions/s | Repeat completions/s | Gate drops | No drawable | Undo to 2nd web callback (ms) |',file=summary)
+    print('|---|---|---|---:|---:|---:|---:|---:|',file=summary)
+    for row in reference_reports+reports:
+        again=row.get('repeat',{})
+        passes=[r.get('metal',{}) for r in (row,again)]
+        columns=[row['pose'],row['cover'],passes[0].get('frameGate','–')]
+        columns.extend(round(m.get('completed',{}).get('fps',0),1) for m in passes)
+        columns.extend(sum(m.get(k,0) for m in passes) for k in ['callbackGateDrops','drawableMisses'])
+        columns.append(again.get('interrupt',{}).get('twoFramesMs','–'))
+        print('| '+' | '.join(map(str,columns))+' |',file=summary)
+    print(file=summary)
     print('## WKWebView deletion timing\n\n'+(dest/'device.txt').read_text(),file=summary)
     print('Callback cadence during the live particle stage, not physical display presentation. Handoff is measured from the confirm click to interactive Undo.\n',file=summary)
     print('| Layout | Cover | Engine | FPS | P95 ms | Max ms | >25 ms | Undo ms | Next ms |\n|---|---|---|---:|---:|---:|---:|---:|---:|---:|',file=summary)

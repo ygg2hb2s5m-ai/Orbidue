@@ -73,14 +73,8 @@ private final class ParticlePipeline: @unchecked Sendable {
         // Exercising just the plate leaves the first dispatch and point draw
         // until the breakup. Submit one synthetic carrier in the same tiny
         // offscreen pass. A missing buffer still permits plate-only priming.
-        #if DEBUG && targetEnvironment(simulator)
-        let primeGrains = !ProcessInfo.processInfo.arguments.contains("-ReferenceMotion73")
-        #else
-        let primeGrains = true
-        #endif
         var warmRay: MTLBuffer?
-        if primeGrains,
-           let ray = device.makeBuffer(length: 128, options: .storageModePrivate),
+        if let ray = device.makeBuffer(length: 128, options: .storageModePrivate),
            let compute = command.makeComputeCommandEncoder() {
             // Seed63: xyuv, orbit, wind, clock, paint. No user data.
             let seed: [Float] = [
@@ -139,9 +133,11 @@ private struct ParticleBuffers63 {
                   gpu.device.makeBuffer(bytes: raw.baseAddress!, length: raw.count, options: .storageModeShared)
               }) else { return nil }
         var output = [MTLBuffer]()
-        // Hazard tracking happens per resource, not per byte range.
+        // Three separate tracked resources on one queue. The GPU orders
+        // a slot's next compute write after its previous vertex read, even
+        // if the CPU completion callback for that frame hasn't fired.
         for _ in 0..<3 {
-            guard let buffer = gpu.device.makeBuffer(length: count * 128, options: .storageModePrivate) else { return nil }
+            guard let buffer = gpu.device.makeBuffer(length: count * 128, options: [.storageModePrivate, .hazardTrackingModeTracked]) else { return nil }
             output.append(buffer)
         }
         // Seed63.clock.x is the earliest possible sample in a carrier.
@@ -221,7 +217,9 @@ private final class FrameTrace70: @unchecked Sendable {
     struct Samples {
         var presented = [Double](), completed = [Double](), errors = 0
         var drawableMs = [Double](), gpuMs = [Double]()
-        var drawableRequestAtMs = [Double]()
+        var drawableRequestAtMs = [Double](), completionLagMs = [Double]()
+        var frameGate = "none"
+        var callbackGateDrops = 0, drawableMisses = 0
         var firstDustRequestMs = -1.0, firstDustCompleteMs = -1.0
         var plateDraws = 0, firstMetalMs = 0.0
         var firstGPUEndMs = 0.0, firstCompletionLagMs = 0.0
@@ -232,6 +230,7 @@ private final class FrameTrace70: @unchecked Sendable {
             completed.reserveCapacity(160)
             drawableMs.reserveCapacity(160)
             drawableRequestAtMs.reserveCapacity(160)
+            completionLagMs.reserveCapacity(160)
             gpuMs.reserveCapacity(160)
         }
     }
@@ -253,6 +252,9 @@ private final class FrameTrace70: @unchecked Sendable {
 private final class MetalPass: DissolvePass {
     #if DEBUG && targetEnvironment(simulator)
     let trace = FrameTrace70()
+    // Keep the previous CPU gate only in the paired Simulator reference.
+    private let referenceGate: DispatchSemaphore? =
+        ProcessInfo.processInfo.arguments.contains("-ReferenceMotion73") ? DispatchSemaphore(value: 3) : nil
     #endif
     let generation = UUID()
     var layer: CALayer { surface }
@@ -262,7 +264,6 @@ private final class MetalPass: DissolvePass {
     var onFirstFace: (@MainActor @Sendable (UUID) -> Void)?
     private var faceSubmitted = false
     let pipeline: ParticlePipeline
-    private let inflight = DispatchSemaphore(value: 3)
     // A snapshot that raced a tap may finish during the lift. Publish an
     // immutable pair exactly once. The worker never blocks on the UI thread
     // and takes a strong local reference for the entire command buffer.
@@ -333,6 +334,10 @@ private final class MetalPass: DissolvePass {
             surface = ReadySurface69(gpu, size: size, scale: scale).layer
         }
         params[29] = Float(surface.drawableSize.width)/(2*parameters[0])
+        #if DEBUG && targetEnvironment(simulator)
+        let mode = referenceGate == nil ? "drawable" : "callback"
+        trace.record { $0.frameGate = mode }
+        #endif
     }
 
     func submit(_ ms: Double) {
@@ -341,12 +346,29 @@ private final class MetalPass: DissolvePass {
         // Before the snapshot arrives WebKit owns the lift. A transparent
         // CAMetalLayer has nothing to present until the first particle.
         if Float(ms) < earliestBirth && currentPlate() == nil { return }
-        guard !thread.isCancelled, inflight.wait(timeout: .now()) == .success else { return }
+        guard !thread.isCancelled else { return }
         autoreleasepool {
+            #if DEBUG && targetEnvironment(simulator)
+            let gate = referenceGate
+            if let gate, gate.wait(timeout: .now()) != .success {
+                trace.record { $0.callbackGateDrops += 1 }
+                return
+            }
             var queued = false
-            defer { if !queued { inflight.signal() } }
+            defer { if !queued { gate?.signal() } }
             let requested = CACurrentMediaTime()
-            guard let drawable = surface.nextDrawable() else { return }
+            #endif
+            // One command buffer presents one exclusive drawable. The
+            // three-drawable swap chain provides backpressure on this
+            // dedicated thread. Don't throttle on CPU callback delivery
+            // too: that notification can arrive well after GPU completion.
+            // There is no queue of display-link ticks to replay on return.
+            guard let drawable = surface.nextDrawable() else {
+                #if DEBUG && targetEnvironment(simulator)
+                trace.record { $0.drawableMisses += 1 }
+                #endif
+                return
+            }
             let acquired = CACurrentMediaTime()
             // A blocked drawable request may outlive a pose switch or undo.
             guard !thread.isCancelled, acquired < end,
@@ -405,9 +427,9 @@ private final class MetalPass: DissolvePass {
                     DispatchQueue.main.async { onFirstFace(id) }
                 }
             }
-            cmd.addCompletedHandler { [inflight] command in
-                inflight.signal()
-                #if DEBUG && targetEnvironment(simulator)
+            #if DEBUG && targetEnvironment(simulator)
+            cmd.addCompletedHandler { command in
+                gate?.signal()
                 let stamp = CACurrentMediaTime(), success = command.status == .completed
                 let gpuMs = (command.gpuEndTime - command.gpuStartTime)*1000
                 let gpuStart = command.gpuStartTime
@@ -438,13 +460,19 @@ private final class MetalPass: DissolvePass {
                             log.firstDustCompleteMs = (stamp - animationStart)*1000
                         }
                         if gpuMs.isFinite && gpuMs > 0 { log.gpuMs.append(gpuMs) }
+                        let end = command.gpuEndTime
+                        if gpuStart >= animationStart && end >= gpuStart && end <= stamp {
+                            log.completionLagMs.append((stamp - end) * 1000)
+                        }
                     }
                     else { log.errors += 1 }
                 }
-                #endif
             }
+            #endif
             guard !thread.isCancelled, CACurrentMediaTime() < end else { return }
+            #if DEBUG && targetEnvironment(simulator)
             queued = true
+            #endif
             cmd.present(drawable)
             cmd.commit()
             slot = (slot + 1) % guides.count
@@ -538,6 +566,8 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
                 "nativeStopMs":nativeStopMs, "nativeStopAtMs":nativeStopAtMs,
                 "fusedFrames":m.plateDraws, "firstMetalMs":m.firstMetalMs, "cardPreparation":cardPreparation, "errors":m.errors,
                 "drawableRequestAtMs":m.drawableRequestAtMs,
+                "frameGate":m.frameGate, "callbackGateDrops":m.callbackGateDrops,
+                "drawableMisses":m.drawableMisses, "completionLagMs":m.completionLagMs,
                 "firstDustRequestMs":m.firstDustRequestMs, "firstDustCompleteMs":m.firstDustCompleteMs,
                 "drawableWaitMs":m.drawableMs, "gpuExecutionMs":m.gpuMs,
                 "simulatorCommits":stats(software), "presented":stats(m.presented), "completed":stats(m.completed)]

@@ -1,6 +1,26 @@
 {
  "Orbidue.js": [
   [
+   1773,
+   1774,
+   " if(warning&&guard37)queueWriteIssue74(80)\n else if(warning)setTimeout(()=>toast(saveIssue||(english51()?label59(\"Another tab updated this ledger. Your latest changes weren’t saved, Please try again\"):(traditional51()?'其他頁面已更新帳本，剛才的修改未寫入，請重試':'其他页面已更新账本，刚才的修改未写入，请重试'))),80)\n"
+  ],
+  [
+   1785,
+   1786,
+   " queueWriteIssue74()\n}\n// Persistence can fail during a deletion or a restore. toast() normally\n// clears the previous action, so wait out its original deadline, even\n// while a sheet temporarily hides it. Never extend the Undo transaction.\nlet writeIssueTimer74\nfunction queueWriteIssue74(delay=100){\n clearTimeout(writeIssueTimer74)\n writeIssueTimer74=setTimeout(()=>{\n  if(!saveIssue)return\n  const remaining=(undo?.until||0)-Date.now()\n  if(remaining>0||busy||!notice.hidden){\n   queueWriteIssue74(Math.max(250,remaining+1))\n   return\n  }\n  toast(saveIssue)\n },delay)\n"
+  ],
+  [
+   1790,
+   1791,
+   " if(guard37){queueWriteIssue74();return}\n"
+  ],
+  [
+   3525,
+   3526,
+   "  const sync=entries=>{\n   // A fresh observation also delivers the current size. Use its logical\n   // border box instead of forcing layout after inserting the status slot.\n   const box=entries?.[0]?.borderBoxSize;\n   const measured=(box?.[0]||box)?.blockSize;\n   const height=(measured>0?Math.round(measured):tabs.offsetHeight)+'px';\n   if(notice.style.getPropertyValue('--undo-tab-height')!==height)\n    notice.style.setProperty('--undo-tab-height',height);\n  };\n"
+  ],
+  [
    3535,
    3537,
    "// Keep the keyboard's destination through the asynchronous dissolve. Disabling\n// the confirmation button can itself drop focus to body, so remember intent\n// and abandon it on an intervening gesture, focus move or background event.\nfunction watchUndoFocus72(trigger,event){\n if(event?.detail!==0||event.pointerType||document.activeElement!==trigger||\n    document.documentElement.dataset.keyboard!=='true'||document.hidden)return;\n const request={pose:duoPose};\n const cancel=()=>{request.cancelled=true};\n const tab=e=>{if(e.key==='Tab')cancel()};\n const events=[[document,'focusin',cancel],[document,'pointerdown',cancel],[document,'keydown',tab],\n  [document,'visibilitychange',cancel],[window,'blur',cancel],[window,'pagehide',cancel]];\n for(const [node,type,fn] of events)node.addEventListener(type,fn,node!==window);\n request.stop=()=>{for(const [node,type,fn] of events)node.removeEventListener(type,fn,node!==window)};\n return request;\n}\nfunction focusUndo72(request){\n if(!request||request.cancelled||request.pose!==duoPose||document.hidden||layer.firstChild||\n    document.documentElement.dataset.keyboard!=='true'||!undo||notice.hidden)return;\n const active=document.activeElement;\n if(active&&active!==document.body&&active!==document.documentElement)return;\n const action=notice.querySelector('button[data-do=undo]');\n if(!action)return;\n action.focus({preventScroll:true});\n if(document.activeElement===action)undo.keyboardPose=duoPose;\n}\nfunction leaveUndo72(){\n if(!undo?.keyboardPose||undo.keyboardPose!==duoPose||document.hidden||!document.hasFocus()||\n    layer.firstChild||data.tab!=='deck'||document.documentElement.dataset.keyboard!=='true'||\n    !notice.contains(document.activeElement))return;\n const target=content.querySelector('.dc-ticket.is-open[tabindex=\"0\"],button.dc-ticket.is-open')||\n  content.querySelector('.dr-cell[aria-pressed=true],button.sg-add')||\n  tabs.querySelector('button[data-tab=deck]');\n target?.focus({preventScroll:true});\n}\nfunction toast(msg,act='',title=(english51()?label59(\"Undo\"):(traditional51()?'復原':'撤销')),duration=3400,restored=false){\n const deletion=act==='undo',floating=deletion||restored;\n"
@@ -39,6 +59,11 @@
    6540,
    6541,
    " const clock=()=>{\n  const now=new Date(),node=document.getElementById('clock50');\n  const value=uiDigits27(shelf==='demo'?demoSeed63.time:now.getHours()+':'+zero(now.getMinutes()));\n  if(node.textContent!==value)node.textContent=value;\n }\n"
+  ],
+  [
+   6593,
+   6594,
+   " if(saveIssue)queueWriteIssue74(1800)\n"
   ],
   [
    6640,
@@ -178,7 +203,17 @@
   [
    9582,
    9584,
-   " if(!saved||busy||notice.hidden||layer.firstChild)return false;\n // A stale receipt must not invite a second tap or resurrect a deleted book.\n if(Date.now()>=saved.until||allItems37().some(t=>t.id===saved.t.id)||\n    !library37.books.some(book=>book.id===saved.t.bookId)){\n  clearTimeout(toastTimer);clearTimeout(undoFade42);tabSize42?.disconnect();\n  undo=null;notice.hidden=true;notice.classList.remove('is-leaving','del67-toast','restored70');\n  notice.replaceChildren();\n  return false;\n }\n"
+   " if(!saved||busy||notice.hidden||layer.firstChild)return false;\n // Invalidate the action before refreshing a changed book. Even a\n // malformed external write must not leave a dead Undo button behind.\n function expire(){\n  clearTimeout(toastTimer);clearTimeout(undoFade42);tabSize42?.disconnect();\n  if(saved.keyboardPose)leaveUndo72();\n  undo=null;notice.hidden=true;notice.classList.remove('is-leaving','del67-toast','restored70');\n  notice.replaceChildren();\n }\n if(Date.now()>=saved.until||allItems37().some(t=>t.id===saved.t.id)||\n    !library37.books.some(book=>book.id===saved.t.bookId)){\n  expire();return false;\n }\n"
+  ],
+  [
+   9585,
+   9585,
+   " if(deletionConflict67()){expire();syncBook50(true);return false}\n"
+  ],
+  [
+   9586,
+   9587,
+   ""
   ],
   [
    9600,
@@ -221,9 +256,14 @@
    "   mountConsole70(detail);\n"
   ],
   [
+   9793,
+   9795,
+   " // A narrow timeline's first ticket may be a closed strip or even an\n // unhydrated placeholder. Track the exact card that will be interactive.\n const face=origin.querySelector(regular||table?'.dc-ticket':'.dc-slot.is-hero .dc-ticket');\n if(!face||face.dataset.id!==String(next.id)){prepared.stale=true;return}\n"
+  ],
+  [
    9819,
    9819,
-   "   // Position the successor under the opaque veil, before the rail is\n   // interactive. Never override a scroll made after the release.\n   if(regular&&!duoQueued&&prepared.incoming?.isConnected&&\n      performance.now()<start+release-100&&document.fonts?.status!=='loading'){\n    const cell=prepared.incoming,viewport=duoSide.getBoundingClientRect();\n    const bounds=cell.getBoundingClientRect();\n    if(viewport.height&&bounds.height){\n     if(bounds.top<viewport.top||bounds.bottom>viewport.bottom)\n      cell.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});\n     prepared.railAligned=true;\n    }\n   }\n  }else if(!duoQueued&&performance.now()<start+release-100&&\n    document.fonts?.status!=='loading'&&face.clientWidth){\n   // Size the incoming amount and renewal badge behind the opaque sky.\n   // Avoid forcing layout on the visible landing and first Undo frames.\n   fitReadouts26(face);\n   prepared.fittedFace=face;\n"
+   "   if(!regular&&!duoQueued&&performance.now()<start+release-100&&\n      document.fonts?.status!=='loading'&&face.clientWidth){\n    // Resolve the two visible prices behind the veil, alongside the\n    // initial scroll layout. Do not touch distant lazy rows.\n    const outlook=view.querySelector('.oo-outlook');\n    fitReadouts26(face.closest('.dc-slot.is-hero'));\n    fitAmounts46(outlook);\n    prepared.fittedFace=face;\n    prepared.fittedEstimate=outlook?.firstElementChild;\n   }\n   // Position the successor under the opaque veil, before the rail is\n   // interactive. Never override a scroll made after the release.\n   if(regular&&!duoQueued&&prepared.incoming?.isConnected&&\n      performance.now()<start+release-100&&document.fonts?.status!=='loading'){\n    const cell=prepared.incoming,viewport=duoSide.getBoundingClientRect();\n    const bounds=cell.getBoundingClientRect();\n    if(viewport.height&&bounds.height){\n     if(bounds.top<viewport.top||bounds.bottom>viewport.bottom)\n      cell.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});\n     prepared.railAligned=true;\n    }\n   }\n  }else if(!duoQueued&&performance.now()<start+release-100&&\n    document.fonts?.status!=='loading'&&face.clientWidth){\n   // Size the incoming amount and renewal badge behind the opaque sky.\n   // Avoid forcing layout on the visible landing and first Undo frames.\n   fitReadouts26(face);\n   prepared.fittedFace=face;\n"
   ],
   [
    9825,
@@ -261,6 +301,11 @@
    ""
   ],
   [
+   9917,
+   9918,
+   " const current=table||regular?activeCard54():view.querySelector('.dc-slot.is-hero .dc-ticket');\n"
+  ],
+  [
    9920,
    9920,
    " let locate=regular&&!prepared.railAligned;\n const moved=()=>{locate=false};\n if(locate)duoSide.addEventListener('scroll',moved,{passive:true,once:true});\n"
@@ -274,6 +319,11 @@
    9922,
    9924,
    "  if(table){\n   if(prepared.fittedFace!==current)fitReadouts26(duoSide);\n   fitAmounts46(view);\n  }else{\n"
+  ],
+  [
+   9928,
+   9931,
+   "    // A fast tap or a slow frame can miss the prepaint. A changed book\n    // can also invalidate just the estimate. Fit only the missing pieces.\n    const hero=current.closest('.dc-slot.is-hero');\n    if(!hero)return;\n    if(prepared.fittedFace!==current)fitReadouts26(hero);\n    const outlook=view.querySelector('.oo-outlook');\n    if(prepared.fittedEstimate!==outlook?.firstElementChild)fitAmounts46(outlook);\n"
   ],
   [
    9936,
@@ -309,6 +359,16 @@
    10128,
    10128,
    " focusUndo72(keyboard);\n"
+  ],
+  [
+   15175,
+   15176,
+   " if(!root)return;\n"
+  ],
+  [
+   15181,
+   15181,
+   " // Short prices require no layout at all. On Undo the fresh card and\n // notice are still in the same mutation batch at this point.\n if(!runs.length||!root.clientWidth)return;\n"
   ]
  ],
  "Stellar55.js": [
