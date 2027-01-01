@@ -286,6 +286,7 @@ private enum TransferFixture {
     private let report: URL
     private var firstDeletion: [String: Any]?
     private var repeatMetrics: [String: Any]?
+    private var interruptMetrics: [String: Any]?
 
     private init(pose: String, cover: String) {
         report = URL.documentsDirectory.appendingPathComponent("frames-\(pose)-\(cover).json")
@@ -327,9 +328,14 @@ private enum TransferFixture {
             repeatMetrics = Dissolve63.metrics()
             return
         }
+        // The untimed focus probe also submits a real deletion.
+        if result["checkpoint"] as? String == "afterInterrupt", repeatMetrics != nil {
+            interruptMetrics = Dissolve63.metrics()
+            return
+        }
         var report = result
         report["metal"] = repeatMetrics ?? Dissolve63.metrics()
-        if repeatMetrics != nil { report["interruptMetal"] = Dissolve63.metrics() }
+        if repeatMetrics != nil { report["interruptMetal"] = interruptMetrics ?? Dissolve63.metrics() }
         if result["phase"] as? String == "first" {
             firstDeletion = report
             return

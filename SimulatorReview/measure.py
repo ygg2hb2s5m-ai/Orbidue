@@ -120,6 +120,8 @@ with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as summary:
     print("|---|---|---:|---:|---:|---:|---|---:|---|",file=summary)
     for row in reports:
         again=row.get("repeat",{})
+        if row["cover"]=="hole" and not again.get("keyUndo"):
+            errors.append((row["pose"],"Keyboard Undo did not complete",again.get("error")))
         test=again.get("interrupt",{})
         native=again.get("interruptMetal",{})
         end=native.get("nativeStopMs",-1)

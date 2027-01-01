@@ -233,6 +233,31 @@
     }
     test.ok=true;
   }
+  // Synthetic Tab exercises the dialog's own focus trap. Untrusted Enter
+  // cannot activate a button, so explicitly deliver its zero-detail click.
+  async function checkKeyboardUndo(selector){
+    window.webkit.messageHandlers.frameReport.postMessage({checkpoint:'afterInterrupt'});
+    const remove=await after(()=>action('remove'),'keyboard delete button');
+    remove.click();
+    const cancel=await after(()=>q('.del67-cancel'),'keyboard dialog');
+    await wait(325);
+    const keydown=(button,key)=>button.dispatchEvent(new KeyboardEvent('keydown',
+      {key,bubbles:true,cancelable:true}));
+    cancel.focus({preventScroll:true});
+    keydown(cancel,'Tab');
+    const confirm=q('.del67-confirm');
+    expect(confirm&&document.activeElement===confirm,'Tab missed Confirm');
+    keydown(confirm,'Enter');
+    confirm.click();
+    const undo=await after(()=>action('undo'),'keyboard Undo');
+    expect(document.activeElement===undo,'Keyboard focus lost before Undo');
+    undo.click();
+    const restored=items();
+    expect(restored.length===2&&restored[0].id==='item0'&&q(selector)?.dataset.id==='item0'&&
+      !q('.del67-stage')&&!action('undo'),'Keyboard Undo left a stale card');
+    out.keyUndo=true;
+    await wait(350);
+  }
   async function run(repeated=false){
     await after(()=>window.orbidueHost?.readiness()?.pose===pose,'layout '+pose);
     await wait(1450);
@@ -399,7 +424,10 @@
       return run(true);
     }
     await interruptTail(nextSelector);
-    if(cover==='hole')await checkNavigation();
+    if(cover==='hole'){
+      await checkKeyboardUndo(nextSelector);
+      await checkNavigation();
+    }
     finish();
   }
   setTimeout(()=>finish('Timeout waiting for Simulator'),50000);

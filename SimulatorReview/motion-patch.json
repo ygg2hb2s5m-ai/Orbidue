@@ -3,7 +3,7 @@
   [
    3535,
    3537,
-   "function toast(msg,act='',title=(english51()?label59(\"Undo\"):(traditional51()?'復原':'撤销')),duration=3400,restored=false){\n const deletion=act==='undo',floating=deletion||restored;\n"
+   "// Keep the keyboard's destination through the asynchronous dissolve. Disabling\n// the confirmation button can itself drop focus to body, so remember intent\n// and abandon it on an intervening gesture, focus move or background event.\nfunction watchUndoFocus72(trigger,event){\n if(event?.detail!==0||event.pointerType||document.activeElement!==trigger||\n    document.documentElement.dataset.keyboard!=='true'||document.hidden)return;\n const request={pose:duoPose};\n const cancel=()=>{request.cancelled=true};\n const tab=e=>{if(e.key==='Tab')cancel()};\n const events=[[document,'focusin',cancel],[document,'pointerdown',cancel],[document,'keydown',tab],\n  [document,'visibilitychange',cancel],[window,'blur',cancel],[window,'pagehide',cancel]];\n for(const [node,type,fn] of events)node.addEventListener(type,fn,node!==window);\n request.stop=()=>{for(const [node,type,fn] of events)node.removeEventListener(type,fn,node!==window)};\n return request;\n}\nfunction focusUndo72(request){\n if(!request||request.cancelled||request.pose!==duoPose||document.hidden||layer.firstChild||\n    document.documentElement.dataset.keyboard!=='true'||!undo||notice.hidden)return;\n const active=document.activeElement;\n if(active&&active!==document.body&&active!==document.documentElement)return;\n const action=notice.querySelector('button[data-do=undo]');\n if(!action)return;\n action.focus({preventScroll:true});\n if(document.activeElement===action)undo.keyboardPose=duoPose;\n}\nfunction leaveUndo72(){\n if(!undo?.keyboardPose||undo.keyboardPose!==duoPose||document.hidden||!document.hasFocus()||\n    layer.firstChild||data.tab!=='deck'||document.documentElement.dataset.keyboard!=='true'||\n    !notice.contains(document.activeElement))return;\n const target=content.querySelector('.dc-ticket.is-open[tabindex=\"0\"],button.dc-ticket.is-open')||\n  content.querySelector('.dr-cell[aria-pressed=true],button.sg-add')||\n  tabs.querySelector('button[data-tab=deck]');\n target?.focus({preventScroll:true});\n}\nfunction toast(msg,act='',title=(english51()?label59(\"Undo\"):(traditional51()?'復原':'撤销')),duration=3400,restored=false){\n const deletion=act==='undo',floating=deletion||restored;\n"
   ],
   [
    3542,
@@ -21,6 +21,11 @@
    " mv(notice,[{opacity:.5,transform:floating?'translateY(5px)':'translateY(-4px)'},{opacity:1,transform:'translateY(0)'}],180);\n"
   ],
   [
+   3556,
+   3556,
+   "  if(deletion)leaveUndo72();\n"
+  ],
+  [
    3557,
    3558,
    "  if(floating){\n"
@@ -36,9 +41,29 @@
    " const clock=()=>{\n  const now=new Date(),node=document.getElementById('clock50');\n  const value=uiDigits27(shelf==='demo'?demoSeed63.time:now.getHours()+':'+zero(now.getMinutes()));\n  if(node.textContent!==value)node.textContent=value;\n }\n"
   ],
   [
+   6640,
+   6641,
+   "function go(command,el,event){\n"
+  ],
+  [
+   6698,
+   6699,
+   " case 'confirmDelete':return confirmDeletion67(t,el,event);\n"
+  ],
+  [
    6700,
    6701,
    "  restoreDeletion67();\n"
+  ],
+  [
+   6834,
+   6835,
+   " if(el.dataset.do)go(el.dataset.do,el,e);\n"
+  ],
+  [
+   6857,
+   6857,
+   " if(!e.isComposing&&(e.key==='Enter'||e.key===' ')&&\n    e.target.matches('.del67-confirm,#dc-notice button[data-do=undo]')){\n  // One physical press must never activate both Confirm and Undo.\n  if(e.repeat)e.preventDefault();\n  else document.documentElement.dataset.keyboard='true';\n  return;\n }\n"
   ],
   [
    8661,
@@ -224,6 +249,26 @@
    9994,
    9995,
    "   // Restoring a card can preserve the first console row. A stale\n   // handoff callback must not reset its restored scroll position.\n   if(first?.isConnected&&(!prepared.mounted||prepared.mounted.isConnected)&&\n      !busy&&!layer.firstChild&&prepared.pose===duoPose)view.scrollTop=top;\n"
+  ],
+  [
+   10060,
+   10061,
+   "async function confirmDeletion67(t,trigger,event){\n"
+  ],
+  [
+   10074,
+   10074,
+   " const keyboard=watchUndoFocus72(trigger,event);\n"
+  ],
+  [
+   10101,
+   10101,
+   "  keyboard?.stop();\n"
+  ],
+  [
+   10128,
+   10128,
+   " focusUndo72(keyboard);\n"
   ]
  ],
  "Stellar55.js": [
