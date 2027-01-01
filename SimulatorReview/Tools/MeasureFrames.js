@@ -250,7 +250,11 @@
     await new Promise((resolve,reject)=>{
       function sample(timestamp){
         const now=performance.now()-t0;
-        if(now>5500||document.hidden)return reject(Error('Stalled or backgrounded'));
+        if(now>5500||document.hidden){
+          out.stall={elapsedMs:round(now),visibility:document.visibilityState,callbacks:arrivals.length,
+            lastMs:round(arrivals.at(-1)||0),connected:!!stage?.isConnected,engine:surface?.dataset?.engine||'not-created'};
+          return reject(Error(document.hidden?'WKWebView backgrounded':'No completed deletion within 5500 ms'));
+        }
         if(!stage&&now>600)return reject(Error('No active deletion stage'));
         if(stage){
           arrivals.push(now);

@@ -192,5 +192,27 @@
    1256,
    " if(now<holdUntil63&&!eye.rect){mode='handoff';schedule(holdUntil63-now);return}\n"
   ]
+ ],
+ "Deep55.js": [
+  [
+   144,
+   144,
+   "// The moving longitude strips sample one immutable plate up to 126 times\n// per frame. Hand off its backing store once instead of repeatedly drawing\n// from a second live canvas. Preserve the exact source pixels and strip count.\nfunction lunarPlate(set,span,freeze){\n if(freeze&&typeof OffscreenCanvas==='function'&&OffscreenCanvas.prototype.transferToImageBitmap){\n  try{\n   const dim=ceil(span),g=new OffscreenCanvas(dim,dim).getContext('2d');\n   if(g){set.area+=dim*dim;return g}\n  }catch{}\n }\n return surface(set,span,span);\n}\n"
+  ],
+  [
+   149,
+   150,
+   "  const shape=id===11,rr=r+(shape?11:4),tile=lunarPlate(set,2*rr*scale,r>50&&id!==1&&!shape);\n"
+  ],
+  [
+   156,
+   157,
+   "  let plate=g.canvas;\n  if(plate.transferToImageBitmap){\n   try{plate=plate.transferToImageBitmap()}catch{}\n  }\n  set.bodies.push({x,y,r,rr,index,tile:plate,shape});\n"
+  ],
+  [
+   186,
+   187,
+   "  const first=cache.keys().next().value,old=cache.get(first);\n  store.pixels-=old.area;cache.delete(first);\n  if(old.bodies)for(const b of old.bodies)b.tile.close?.();\n"
+  ]
  ]
 }
