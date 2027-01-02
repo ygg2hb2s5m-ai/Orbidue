@@ -456,6 +456,16 @@ template<int stepBytes> static void bakeTiles68(const float *grid,float lift,flo
 extern "C" void bakeMask63(const float *grid,float lift,float sweep,unsigned char *rgba) {
     bakeTiles68<4>(grid,lift,sweep,rgba);
 }
+// The CA fallback uses premultiplied black. Preserve every existing
+// phase and its replicated one-pixel gutters, including fractional edges.
+extern "C" void expandMask76(const unsigned char *alpha, unsigned char *rgba) {
+    if(!alpha || !rgba) return;
+    for(int i=0; i<1808*1088; ++i) {
+        rgba[i*4]=rgba[i*4+1]=rgba[i*4+2]=0;
+        rgba[i*4+3]=alpha[i];
+    }
+}
+
 extern "C" void bakeAlpha68(const float *grid,float lift,float sweep,unsigned char *alpha) {
     bakeTiles68<1>(grid,lift,sweep,alpha);
 }

@@ -36,10 +36,10 @@ for name,digest in manifest['expected'].items():
 print('All',len(assets),'assets and all Web files verified.')
 
 # Paired simulator runs only. Keep both reference files immutable and
-# pinned to the previously deployed 1.0.0 bundle (0bf0d888). The other
+# pinned to the previously deployed 1.0.0 bundle (9d5e8ea5). The other
 # web resources and the measurement script are shared by both arms.
 html=(web/'index.html').read_text()
-for original,source in [('Host.css','Host-caab41f89b89.css'),('Orbidue.js','Orbidue-f35ebe63a5d0.js')]:
+for original,source in [('Host.css','Host-0d3a4fbe0ee4.css'),('Orbidue.js','Orbidue-0d3cb644930e.js')]:
     reference='Reference73'+Path(original).suffix
     (web/reference).write_bytes(assets[source])
     assert html.count('"'+original+'"')==1

@@ -537,7 +537,20 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
     private var atlas: CGImage?
     private var photoTexture: MTLTexture?
     private var maskTexture: MTLTexture?
-    private var releaseGrid: Data?
+    // The precomputed Metal coverage is also the CA mask. Keep one
+    // copy until the face is accepted, cancelled or handed to CA.
+    private enum BackupMask: Sendable {
+        case baked(Data)
+        case grid(Data)
+    }
+    private var backupMask: BackupMask?
+    private var texturesReady: (() -> Void)?
+    #if DEBUG && targetEnvironment(simulator)
+    private static let referenceLift = ProcessInfo.processInfo.arguments.contains("-ReferenceMotion73")
+    private var legacyLift: Bool { Self.referenceLift }
+    #else
+    private let legacyLift = false
+    #endif
     private var cachedStream: (data: Data, buffers: ParticleBuffers63?)?
     #if DEBUG && targetEnvironment(simulator)
     fileprivate static var reportGeneration: UUID?
@@ -558,7 +571,7 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
                     "fps": gaps.isEmpty ? 0 : 1000*Double(gaps.count)/gaps.reduce(0,+)]
         }
         let m = trace.snapshot()
-        return ["device":deviceName, "streamPrepared":streamPrepared, "coreAnimationCard":nativeFace, "fusedCard":fusedCard,
+        return ["liftPath":referenceLift ? "poll" : "signal", "device":deviceName, "streamPrepared":streamPrepared, "coreAnimationCard":nativeFace, "fusedCard":fusedCard,
                 "firstRequestMs":m.firstRequestMs, "firstEncodeMs":m.firstEncodeMs, "firstGPUStartMs":m.firstGPUStartMs,
                 "preparedSurface":preallocated, "faceReadyMs":firstFaceMs,
                 "primeAtStartMs":primeAtStartMs, "firstGPUEndMs":m.firstGPUEndMs,
@@ -656,7 +669,9 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
                 DispatchQueue.global(qos:.userInitiated).async { [weak self] in
                     let texture = Face68.photograph(photo,prepared.device)
                     DispatchQueue.main.async { [weak self] in
-                        if self?.warming == token { self?.photoTexture = texture }
+                        guard let self, self.warming == token else { return }
+                        self.photoTexture = texture
+                        if texture != nil && self.maskTexture != nil { self.texturesReady?() }
                     }
                 }
             }
@@ -676,15 +691,16 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
                         mask.replace(region:MTLRegionMake2D(0,0,1808,1088), mipmapLevel:0,
                                      withBytes:pixels.baseAddress!,bytesPerRow:1808)
                     }
+                    let baked = tile
                     DispatchQueue.main.async { [weak self] in
-                        if self?.warming == token {
-                            self?.maskTexture = mask
-                            self?.releaseGrid = bytes
-                        }
+                        guard let self, self.warming == token else { return }
+                        self.maskTexture = mask
+                        self.backupMask = self.legacyLift ? .grid(bytes) : .baked(baked)
+                        if self.photoTexture != nil { self.texturesReady?() }
                     }
                     return
                 }
-                self?.buildCAAtlas(bytes, lift:lift, sweep:sweep, token:token)
+                self?.buildCAAtlas(.grid(bytes), lift:lift, sweep:sweep, token:token)
             }
             replyHandler(true,nil)
             return
@@ -832,13 +848,24 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
         // Index 9 is the travel duration used by the CA transform below.
         let travelEnds = epoch + raw[9] / 1000
         let cutoff = min(epoch + 0.19, travelEnds - 0.035)
+        // Texture completion and the watchdog both run on the main actor.
+        // Claim the handoff once, before any code that may resolve WebKit.
+        var claimed = false
         func attachIfReady() {
+            guard !claimed else { return }
             guard self.active == token, self.host === container, self.warming == token else {
+                claimed = true
+                if self.warming == token { self.texturesReady = nil }
                 replyHandler(engine, nil)
                 return
             }
-            let remaining = cutoff - CACurrentMediaTime()
-            if remaining > 0 && offerFace() {
+            let now = CACurrentMediaTime()
+            let remaining = cutoff - now
+            // A busy compositor may deliver an already complete pair after
+            // the polling cutoff. Prefer the exact lift clock until travel
+            // ends. Never wait longer or start a second WebKit lift.
+            if (remaining > 0 || (!self.legacyLift && now < travelEnds)) && offerFace() {
+                claimed = true
                 self.clearWarm()
                 #if DEBUG && targetEnvironment(simulator)
                 Self.fusedCard = true
@@ -851,6 +878,7 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
             // even when both textures were ready during the lift.
             if let image = self.snapshot, let mask = self.atlas,
                CACurrentMediaTime() < travelEnds {
+                claimed = true
                 self.lift(image, mask, raw, container, radius: radius)
                 self.clearWarm()
                 #if DEBUG && targetEnvironment(simulator)
@@ -861,8 +889,8 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
             } else if remaining > 0 {
                 // Start CA backup only if the texture pair is still missing
                 // near the end of the lift. Let it share the original clock.
-                if remaining < 0.085, let grid = self.releaseGrid {
-                    self.releaseGrid = nil
+                if remaining < 0.085, let grid = self.backupMask {
+                    self.backupMask = nil
                     DispatchQueue.global(qos:.userInitiated).async { [weak self] in
                         self?.buildCAAtlas(grid, lift:raw[8], sweep:raw[10], token:token)
                     }
@@ -871,6 +899,7 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
                     attachIfReady()
                 }
             } else {
+                claimed = true
                 #if DEBUG && targetEnvironment(simulator)
                 Self.cardPreparation = self.snapshot == nil ? "late-snapshot" : self.atlas == nil ? "late-mask" : "past-lift"
                 #endif
@@ -878,15 +907,27 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
                 replyHandler(engine, nil)
             }
         }
+        // The watchdog still covers a missing texture, interruption and CA.
+        // A completed pair does not have to wait for its next 60 Hz poll.
+        if !legacyLift && warming == token && pass is MetalPass {
+            texturesReady = attachIfReady
+        }
         attachIfReady()
     }
 
-    nonisolated private func buildCAAtlas(_ bytes:Data, lift:Double, sweep:Double, token:String) {
+    nonisolated private func buildCAAtlas(_ source: BackupMask, lift:Double, sweep:Double, token:String) {
         var alpha = Data(count: 1808*1088*4)
         alpha.withUnsafeMutableBytes { target in
-            bytes.withUnsafeBytes { grid in
-                bakeMask63(grid.bindMemory(to: Float.self).baseAddress!, Float(lift), Float(sweep),
-                           target.bindMemory(to: UInt8.self).baseAddress!)
+            let dst = target.bindMemory(to: UInt8.self).baseAddress!
+            switch source {
+            case .baked(let image):
+                image.withUnsafeBytes { pixels in
+                    expandMask76(pixels.bindMemory(to: UInt8.self).baseAddress!, dst)
+                }
+            case .grid(let bytes):
+                bytes.withUnsafeBytes { grid in
+                    bakeMask63(grid.bindMemory(to: Float.self).baseAddress!, Float(lift), Float(sweep), dst)
+                }
             }
         }
         guard let provider = CGDataProvider(data: alpha as CFData),
@@ -997,7 +1038,8 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
         cachedStream = nil
         photoTexture = nil
         maskTexture = nil
-        releaseGrid = nil
+        texturesReady = nil
+        backupMask = nil
         snapshot = nil
         atlas = nil
         warming = ""

@@ -70,6 +70,8 @@ for index,pose in enumerate(poses):
                 errors.append((pose,cover,arm,'Unexpected sample page',record.get('phase')))
             if record.get('nativeMode','').startswith('metal'):
                 trace=record.get('metal',{})
+                if trace.get('liftPath') != ('poll' if reference else 'signal'):
+                    errors.append((pose, cover, arm, 'Unexpected lift path'))
                 expected_gate='drawable'
                 if trace.get('frameGate')!=expected_gate:
                     errors.append((pose,cover,arm,'Unexpected queue mode'))
