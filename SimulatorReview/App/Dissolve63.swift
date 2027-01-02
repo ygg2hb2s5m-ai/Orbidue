@@ -184,6 +184,21 @@ private struct Face68 {
     }
 }
 
+// A contour describes only a release time at each grid point. It contains
+// neither the photograph nor the carrier colours. Repeating a deletion can
+// bind the existing R8 texture and CA fallback bytes without baking or
+// uploading a second atlas. No writer touches this texture after publication.
+private struct Coverage82: @unchecked Sendable {
+    let grid: Data
+    let lift, sweep: Double
+    let texture: MTLTexture
+    let alpha: Data
+
+    func matches(_ bytes: Data, lift: Double, sweep: Double, device: MTLDevice) -> Bool {
+        texture.device === device && self.lift == lift && self.sweep == sweep && grid == bytes
+    }
+}
+
 // Prepare a swapchain for the measured viewport during the decision.
 // This layer is detached and has a single owner. The worker releases the
 // unpresented drawable before publishing the surface to the main actor.
@@ -565,6 +580,37 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
         case grid(Data)
     }
     private var backupMask: BackupMask?
+    private var lastCoverage: Coverage82?
+    private var coverageGeneration: UInt = 0
+    #if DEBUG && targetEnvironment(simulator)
+    private var reusedMask = false
+    private static var maskHitAtStart = false
+    #endif
+
+    // Invalidate on pressure, resignation, rotation and Reduce Motion.
+    // Outstanding work may still finish the current face but cannot prime
+    // an older atlas for a new screen after invalidation.
+    @objc private func invalidateCoverage(_ notification: Notification) {
+        invalidateReturn(notification)
+        forgetCoverage()
+    }
+
+    private func forgetCoverage() {
+        coverageGeneration &+= 1
+        lastCoverage = nil
+    }
+
+    private func rememberCoverage(_ result: Coverage82, generation: UInt) {
+        guard generation == coverageGeneration else { return }
+        coverageGeneration &+= 1
+        lastCoverage = result
+        let id = coverageGeneration
+        DispatchQueue.main.asyncAfter(deadline: .now()+16) { [weak self] in
+            guard let self, self.coverageGeneration == id else { return }
+            self.forgetCoverage()
+        }
+    }
+
     private var texturesReady: (() -> Void)?
     // One visible region of the original detail, in memory only. It can
     // bridge a card or, below the fold, the stationary summary panel.
@@ -765,8 +811,9 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
                     "fps": gaps.isEmpty ? 0 : 1000*Double(gaps.count)/gaps.reduce(0,+)]
         }
         let m = trace.snapshot()
-        return ["returnSample":returnSample, "returnMode":referenceLift ? "hybrid78" : "hybrid79", "liftPath":"signal", "device":deviceName, "streamPrepared":streamPrepared, "coreAnimationCard":nativeFace, "fusedCard":fusedCard,
+        return ["returnSample":returnSample, "returnMode":referenceLift ? "hybrid79" : "hybrid82", "liftPath":"signal", "device":deviceName, "streamPrepared":streamPrepared, "coreAnimationCard":nativeFace, "fusedCard":fusedCard,
                 "firstRequestMs":m.firstRequestMs, "firstEncodeMs":m.firstEncodeMs, "firstGPUStartMs":m.firstGPUStartMs,
+                "maskReusedAtStart":maskHitAtStart,
                 "preparedSurface":preallocated, "faceReadyMs":firstFaceMs,
                 "primeAtStartMs":primeAtStartMs, "firstGPUEndMs":m.firstGPUEndMs,
                 "firstCompletionLagMs":m.firstCompletionLagMs,
@@ -787,13 +834,14 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
         guard UIAccessibility.isReduceMotionEnabled else { return }
         stop()
         abandonReturn()
+        forgetCoverage()
         clearWarm()
     }
 
     func install(_ controller: WKUserContentController) {
         for name in [UIApplication.willResignActiveNotification, UIApplication.didReceiveMemoryWarningNotification,
                      UIDevice.orientationDidChangeNotification] {
-            NotificationCenter.default.addObserver(self, selector: #selector(invalidateReturn(_:)), name: name, object: nil)
+            NotificationCenter.default.addObserver(self, selector: #selector(invalidateCoverage(_:)), name: name, object: nil)
         }
         NotificationCenter.default.addObserver(self, selector: #selector(reduceMotionChanged(_:)),
             name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
@@ -899,8 +947,24 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
                     }
                 }
             }
+            // Older clients do not participate in reuse or populate the cache.
+            let generation = (body["cacheCoverage82"] as? Bool) == true ? coverageGeneration : nil
+            let previous = generation == nil ? nil : lastCoverage
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
                 guard let bytes = Data(base64Encoded: encoded), bytes.count == 224*134*4 else { return }
+                if let prepared, let previous,
+                   previous.matches(bytes, lift: lift, sweep: sweep, device: prepared.device) {
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, self.warming == token else { return }
+                        self.maskTexture = previous.texture
+                        self.backupMask = .baked(previous.alpha)
+                        #if DEBUG && targetEnvironment(simulator)
+                        self.reusedMask = true
+                        #endif
+                        if self.photoTexture != nil { self.texturesReady?() }
+                    }
+                    return
+                }
                 // Same 64 phases as the CA fallback. R8 cuts the atlas
                 // upload from 7.5 MiB to 1.88 MiB without changing alpha.
                 if let prepared, let mask = Face68.texture(prepared.device,1808,1088,.r8Unorm) {
@@ -915,11 +979,12 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
                         mask.replace(region:MTLRegionMake2D(0,0,1808,1088), mipmapLevel:0,
                                      withBytes:pixels.baseAddress!,bytesPerRow:1808)
                     }
-                    let baked = tile
+                    let result = Coverage82(grid:bytes,lift:lift,sweep:sweep,texture:mask,alpha:tile)
                     DispatchQueue.main.async { [weak self] in
                         guard let self, self.warming == token else { return }
-                        self.maskTexture = mask
-                        self.backupMask = .baked(baked)
+                        if let generation { self.rememberCoverage(result,generation:generation) }
+                        self.maskTexture = result.texture
+                        self.backupMask = .baked(result.alpha)
                         if self.photoTexture != nil { self.texturesReady?() }
                     }
                     return
@@ -1041,6 +1106,7 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
         Self.primeAtStartMs = primeMs
         Self.nativeStopMs = -1
         Self.nativeStopAtMs = -1
+        Self.maskHitAtStart = warming == token && reusedMask
         Self.preallocated = readySurface != nil && pass.layer === readySurface?.layer
         Self.cardPreparation = warming == token ? "preparing" : "no-matching-preview"
         Self.software = []
@@ -1290,6 +1356,9 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
     }
 
     private func clearWarm() {
+        #if DEBUG && targetEnvironment(simulator)
+        reusedMask = false
+        #endif
         readySurface = nil
         cachedStream = nil
         photoTexture = nil
