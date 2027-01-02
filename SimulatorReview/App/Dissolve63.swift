@@ -545,11 +545,158 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
     }
     private var backupMask: BackupMask?
     private var texturesReady: (() -> Void)?
+    // One visible ticket, in memory only. A warm image is never a photo
+    // of a confirmation thumbnail and never replaces the live controls.
+    private struct ReturnFrame {
+        let key: String
+        let viewport: CGSize
+        let rect: CGRect
+        let pixels: CGImage
+    }
+    private var reserveKey = ""
+    private var cachedReturn: ReturnFrame?
+    private var playingReturn: ReturnFrame?
+    private var rebound: CALayer?
+    private var reboundKey = ""
+    private var reboundStart: CFTimeInterval = 0
+
+    @objc private func invalidateReturn(_ notification: Notification) { abandonReturn() }
+
+    private func abandonReturn() {
+        reserveKey = ""
+        cachedReturn = nil
+        playingReturn = nil
+        discardRebound()
+    }
+
+    private func discardRebound() {
+        rebound?.removeFromSuperlayer()
+        rebound = nil
+        reboundKey = ""
+    }
+
+    private func captureReturn(_ token: String, _ bounds: CGRect, _ web: WKWebView,
+                               _ reply: @escaping (Any?, String?) -> Void) {
+        guard !token.isEmpty, token.utf8.count < 40, active.isEmpty,
+              web.window != nil, web.bounds.insetBy(dx: -1, dy: -1).contains(bounds),
+              bounds.width > 15, bounds.height > 8 else { reply(false,nil); return }
+        reserveKey = token
+        cachedReturn = nil
+        let size = web.bounds.size
+        let config = WKSnapshotConfiguration()
+        config.rect = bounds
+        config.afterScreenUpdates = false
+        web.takeSnapshot(with: config) { [weak self, weak web] image, _ in
+            guard let self, let web, self.reserveKey == token, self.active.isEmpty,
+                  let pixels = image?.cgImage, web.bounds.size == size, web.window != nil,
+                  !UIAccessibility.isReduceMotionEnabled else { reply(false,nil); return }
+            self.cachedReturn = ReturnFrame(key: token, viewport: size, rect: bounds, pixels: pixels)
+            reply(true,nil)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now()+12) { [weak self] in
+            guard let self, self.reserveKey == token else { return }
+            self.reserveKey = ""
+            self.cachedReturn = nil
+        }
+    }
+
+    private func beginReturn(_ frame: ReturnFrame, _ web: WKWebView, _ visible: CGRect) {
+        guard let parent = web.superview, web.window != nil, web.bounds.size == frame.viewport,
+              !UIAccessibility.isReduceMotionEnabled,
+              UIApplication.shared.applicationState == .active else { return }
+        let target = web.convert(frame.rect, to: parent)
+        guard visible.insetBy(dx:-1,dy:-1).contains(target) else { return }
+        let layer = CALayer()
+        reboundStart = CACurrentMediaTime()
+        reboundKey = frame.key
+        rebound = layer
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.frame = target
+        layer.contents = frame.pixels
+        layer.contentsGravity = .resize
+        layer.masksToBounds = true
+        layer.cornerRadius = min(13,target.height/5)
+        layer.cornerCurve = .continuous
+        parent.layer.insertSublayer(layer, above: web.layer)
+        let depth = CABasicAnimation(keyPath: "transform.scale")
+        depth.fromValue = 0.972
+        depth.toValue = 1
+        depth.duration = 0.26
+        depth.timingFunction = CAMediaTimingFunction(controlPoints:0.18,0.76,0.22,1)
+        layer.add(depth,forKey:"return")
+        let light = CABasicAnimation(keyPath: "opacity")
+        light.fromValue = 0.48
+        light.toValue = 1
+        light.duration = 0.1
+        layer.add(light,forKey:"arrival")
+        CATransaction.commit()
+        #if DEBUG && targetEnvironment(simulator)
+        sampleReturn(layer,started:reboundStart)
+        #endif
+        // A suspended page may never get a second callback.
+        DispatchQueue.main.asyncAfter(deadline: .now()+0.68) { [weak self, weak layer] in
+            guard let self, let layer, self.rebound === layer else { return }
+            self.finishReturn()
+        }
+    }
+
+    private func finishReturn() {
+        guard let layer = rebound, layer.animation(forKey:"settle") == nil else { return }
+        let delay = max(0, 0.26 - (CACurrentMediaTime() - reboundStart))
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 1
+        fade.toValue = 0
+        fade.duration = 0.105
+        fade.beginTime = CACurrentMediaTime()+delay
+        fade.fillMode = .forwards
+        fade.isRemovedOnCompletion = false
+        layer.add(fade,forKey:"settle")
+        DispatchQueue.main.asyncAfter(deadline: .now()+delay+0.12) { [weak self, weak layer] in
+            guard let self, let layer, self.rebound === layer else { return }
+            self.discardRebound()
+        }
+    }
+    #if DEBUG && targetEnvironment(simulator)
+    private static var returnSample: [String: Double] = [:]
+    private weak var returnProbeLayer: CALayer?
+    private var returnProbeStart = 0.0
+    private var returnProbe: CADisplayLink?
+    private func resetReturnProbe() {
+        returnProbe?.invalidate()
+        returnProbe = nil
+        returnProbeLayer = nil
+        Self.returnSample = [:]
+    }
+    private func sampleReturn(_ layer: CALayer, started: CFTimeInterval) {
+        resetReturnProbe()
+        Self.returnSample["available"] = 1
+        returnProbeLayer = layer
+        returnProbeStart = started
+        Self.returnSample["attachMs"] = (CACurrentMediaTime() - started) * 1000
+        let link = CADisplayLink(target: self, selector: #selector(checkReturn(_:)))
+        returnProbe = link
+        link.add(to: .main, forMode: .common)
+    }
+    @objc private func checkReturn(_ link: CADisplayLink) {
+        guard link === returnProbe else { link.invalidate(); return }
+        let elapsed = (CACurrentMediaTime() - returnProbeStart) * 1000
+        if let layer = returnProbeLayer, let parent = layer.superlayer,
+           let showing = layer.presentation(), !showing.isHidden, showing.opacity > 0.03,
+           showing.frame.intersects(parent.bounds), showing.contents != nil {
+            Self.returnSample["sampleMs"] = elapsed
+            Self.returnSample["opacity"] = Double(showing.opacity)
+        } else if elapsed < 500, returnProbeLayer?.superlayer != nil {
+            return
+        }
+        link.invalidate()
+        returnProbe = nil
+        returnProbeLayer = nil
+    }
+    #endif
+
     #if DEBUG && targetEnvironment(simulator)
     private static let referenceLift = ProcessInfo.processInfo.arguments.contains("-ReferenceMotion73")
-    private var legacyLift: Bool { Self.referenceLift }
-    #else
-    private let legacyLift = false
     #endif
     private var cachedStream: (data: Data, buffers: ParticleBuffers63?)?
     #if DEBUG && targetEnvironment(simulator)
@@ -571,7 +718,7 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
                     "fps": gaps.isEmpty ? 0 : 1000*Double(gaps.count)/gaps.reduce(0,+)]
         }
         let m = trace.snapshot()
-        return ["liftPath":referenceLift ? "poll" : "signal", "device":deviceName, "streamPrepared":streamPrepared, "coreAnimationCard":nativeFace, "fusedCard":fusedCard,
+        return ["returnSample":returnSample, "returnMode":referenceLift ? "web" : "hybrid", "liftPath":"signal", "device":deviceName, "streamPrepared":streamPrepared, "coreAnimationCard":nativeFace, "fusedCard":fusedCard,
                 "firstRequestMs":m.firstRequestMs, "firstEncodeMs":m.firstEncodeMs, "firstGPUStartMs":m.firstGPUStartMs,
                 "preparedSurface":preallocated, "faceReadyMs":firstFaceMs,
                 "primeAtStartMs":primeAtStartMs, "firstGPUEndMs":m.firstGPUEndMs,
@@ -590,10 +737,15 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
     @objc private func reduceMotionChanged(_ notification: Notification) {
         guard UIAccessibility.isReduceMotionEnabled else { return }
         stop()
+        abandonReturn()
         clearWarm()
     }
 
     func install(_ controller: WKUserContentController) {
+        for name in [UIApplication.willResignActiveNotification, UIApplication.didReceiveMemoryWarningNotification,
+                     UIDevice.orientationDidChangeNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(invalidateReturn(_:)), name: name, object: nil)
+        }
         NotificationCenter.default.addObserver(self, selector: #selector(reduceMotionChanged(_:)),
             name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
         #if targetEnvironment(simulator)
@@ -633,13 +785,30 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
         guard let web = message.webView, message.frameInfo.isMainFrame, owner?.isPage(web.url) == true,
               let body = message.body as? [String: Any], let token = body["token"] as? String,
               let op = body["op"] as? String else { replyHandler(false,nil); return }
+        if op == "settle77" || op == "clear77" {
+            if token == reboundKey {
+                if op == "settle77" { finishReturn() } else { discardRebound() }
+            }
+            replyHandler(true,nil)
+            return
+        }
         if op == "stop" {
-            if token == active { stop() }
+            if token == active {
+                let image = playingReturn, visible = host?.frame
+                stop()
+                if let image, let visible, body["restore77"] as? String == image.key {
+                    beginReturn(image,web,visible)
+                }
+            }
             if token == warming { clearWarm() }
             replyHandler(true,nil)
             return
         }
         guard !UIAccessibility.isReduceMotionEnabled else { replyHandler(false,nil); return }
+        if op == "cache77", let bounds = rect(body["card"], in: web) {
+            captureReturn(token,bounds,web,replyHandler)
+            return
+        }
         if op == "warm", let bounds = rect(body["card"], in: web),
            let encoded = body["grid"] as? String, encoded.utf8.count < 170000,
            let lift = body["lift"] as? Double, let sweep = body["sweep"] as? Double,
@@ -695,7 +864,7 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
                     DispatchQueue.main.async { [weak self] in
                         guard let self, self.warming == token else { return }
                         self.maskTexture = mask
-                        self.backupMask = self.legacyLift ? .grid(bytes) : .baked(baked)
+                        self.backupMask = .baked(baked)
                         if self.photoTexture != nil { self.texturesReady?() }
                     }
                     return
@@ -751,7 +920,11 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
         }
         #endif
         guard let pass = renderer else { replyHandler(false,nil); return }
+        let photo = cachedReturn
         stop()
+        if let photo, body["returnKey77"] as? String == photo.key {
+            playingReturn = photo
+        }
         active = token
         let container = UIView(frame: web.convert(bounds, to: parent))
         container.clipsToBounds = true
@@ -790,6 +963,8 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
         duration = raw[12]
         #if DEBUG && targetEnvironment(simulator)
         Self.streamPrepared = stream?.data.count == seeds.count
+        resetReturnProbe()
+        Self.returnSample["available"] = playingReturn == nil ? 0 : 1
         Self.reportGeneration = pass.generation
         Self.nativeFace = false
         Self.fusedCard = false
@@ -864,7 +1039,7 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
             // A busy compositor may deliver an already complete pair after
             // the polling cutoff. Prefer the exact lift clock until travel
             // ends. Never wait longer or start a second WebKit lift.
-            if (remaining > 0 || (!self.legacyLift && now < travelEnds)) && offerFace() {
+            if now < travelEnds && offerFace() {
                 claimed = true
                 self.clearWarm()
                 #if DEBUG && targetEnvironment(simulator)
@@ -909,7 +1084,7 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
         }
         // The watchdog still covers a missing texture, interruption and CA.
         // A completed pair does not have to wait for its next 60 Hz poll.
-        if !legacyLift && warming == token && pass is MetalPass {
+        if warming == token && pass is MetalPass {
             texturesReady = attachIfReady
         }
         attachIfReady()
@@ -1008,6 +1183,7 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
         #if DEBUG && targetEnvironment(simulator)
         let stopStart = session == nil ? nil : CACurrentMediaTime()
         #endif
+        abandonReturn()
         resolvePlate("metal")
         rendererThread?.cancel()
         rendererThread = nil

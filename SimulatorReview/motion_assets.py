@@ -7,7 +7,7 @@ updates=json.loads(Path('motion-patch.json').read_text())
 web=Path('Web')
 def sha(data):
     return hashlib.sha256(data).hexdigest()
-def read(name):
+def read(name, expected=None):
     if not re.fullmatch(r'[a-zA-Z0-9.-]+',name):
         raise ValueError(name)
     if os.getenv('ASSET_ROOT'):
@@ -15,7 +15,7 @@ def read(name):
     else:
         url='https://orbidue-demo.russet-seal-5787.chatgpt.site/assets/'+name
         data=subprocess.check_output(['curl','--proto','=https','-fsS','--max-time','30','--retry','3',url])
-    if sha(data)!=manifest['sha'][name]:
+    if sha(data)!=(expected or manifest['sha'][name]):
         raise ValueError('Asset changed: '+name)
     return name,data
 with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
@@ -35,13 +35,16 @@ for name,digest in manifest['expected'].items():
         raise ValueError('Source mismatch: '+name)
 print('All',len(assets),'assets and all Web files verified.')
 
-# Paired simulator runs only. Keep both reference files immutable and
-# pinned to the previously deployed 1.0.0 bundle (9d5e8ea5). The other
-# web resources and the measurement script are shared by both arms.
+# Keep the verified review app as the reference. Only the app script
+# differs on the deployed site. Pin that public file for reproducibility.
 html=(web/'index.html').read_text()
-for original,source in [('Host.css','Host-0d3a4fbe0ee4.css'),('Orbidue.js','Orbidue-0d3cb644930e.js')]:
+for original in ('Host.css','Orbidue.js'):
     reference='Reference73'+Path(original).suffix
-    (web/reference).write_bytes(assets[source])
+    (web/reference).write_bytes((web/original).read_bytes())
     assert html.count('"'+original+'"')==1
     html=html.replace('"'+original+'"','"'+reference+'"')
 (web/'Reference73.html').write_text(html)
+candidate,script=read('Orbidue-6391fa059c72.js',
+                      '6391fa059c72339ab2abc91bccf4358315ea498b556393c36548d683344ba77c')
+(web/'Orbidue.js').write_bytes(script)
+print('Verified public candidate',candidate)
