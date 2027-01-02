@@ -545,13 +545,32 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
     }
     private var backupMask: BackupMask?
     private var texturesReady: (() -> Void)?
-    // One visible ticket, in memory only. A warm image is never a photo
-    // of a confirmation thumbnail and never replaces the live controls.
+    // One visible region of the original detail, in memory only. It can
+    // bridge a card or, below the fold, the stationary summary panel.
     private struct ReturnFrame {
         let key: String
         let viewport: CGSize
         let rect: CGRect
         let pixels: CGImage
+        var region = CGRect(x:0, y:0, width:1, height:1)
+        var stationary = false
+
+        // A scroll can expose a smaller vertical slice of the very same
+        // face. Reuse its texture without a readback or image resampling.
+        // Reject geometry changes, scaling and crops outside the capture.
+        func slice(_ values: Any?, to target: CGRect?, in viewportNow: CGRect) -> ReturnFrame? {
+            guard let target, let uv = values as? [Double], uv.count == 4,
+                  uv.allSatisfy({ $0.isFinite && $0 >= 0 && $0 <= 1 }),
+                  uv[0] == 0, uv[2] == 1, uv[3] > 0, uv[1]+uv[3] <= 1.000001,
+                  viewportNow.size == viewport, viewportNow.insetBy(dx:-0.5,dy:-0.5).contains(target),
+                  abs(rect.minX-target.minX) <= 0.5, abs(rect.width-target.width) <= 0.5,
+                  abs(rect.height*CGFloat(uv[3])-target.height) <= 0.5,
+                  target.width >= 44, target.height >= 23.5 else { return nil }
+            var result = ReturnFrame(key:key, viewport:viewport, rect:target, pixels:pixels)
+            result.region = CGRect(x:0,y:uv[1],width:1,height:uv[3])
+            result.stationary = true
+            return result
+        }
     }
     private var reserveKey = ""
     private var cachedReturn: ReturnFrame?
@@ -559,6 +578,7 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
     private var rebound: CALayer?
     private var reboundKey = ""
     private var reboundStart: CFTimeInterval = 0
+    private var reboundHold: CFTimeInterval = 0.26
 
     @objc private func invalidateReturn(_ notification: Notification) { abandonReturn() }
 
@@ -609,22 +629,26 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
         let layer = CALayer()
         reboundStart = CACurrentMediaTime()
         reboundKey = frame.key
+        reboundHold = frame.stationary ? 0.1 : 0.26
         rebound = layer
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         layer.frame = target
         layer.contents = frame.pixels
+        layer.contentsRect = frame.region
         layer.contentsGravity = .resize
         layer.masksToBounds = true
-        layer.cornerRadius = min(13,target.height/5)
+        layer.cornerRadius = frame.region.height < 1 ? 0 : min(13,target.height/5)
         layer.cornerCurve = .continuous
         parent.layer.insertSublayer(layer, above: web.layer)
-        let depth = CABasicAnimation(keyPath: "transform.scale")
-        depth.fromValue = 0.972
-        depth.toValue = 1
-        depth.duration = 0.26
-        depth.timingFunction = CAMediaTimingFunction(controlPoints:0.18,0.76,0.22,1)
-        layer.add(depth,forKey:"return")
+        if !frame.stationary {
+            let depth = CABasicAnimation(keyPath: "transform.scale")
+            depth.fromValue = 0.972
+            depth.toValue = 1
+            depth.duration = 0.26
+            depth.timingFunction = CAMediaTimingFunction(controlPoints:0.18,0.76,0.22,1)
+            layer.add(depth,forKey:"return")
+        }
         let light = CABasicAnimation(keyPath: "opacity")
         light.fromValue = 0.48
         light.toValue = 1
@@ -643,7 +667,7 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
 
     private func finishReturn() {
         guard let layer = rebound, layer.animation(forKey:"settle") == nil else { return }
-        let delay = max(0, 0.26 - (CACurrentMediaTime() - reboundStart))
+        let delay = max(0, reboundHold - (CACurrentMediaTime() - reboundStart))
         let fade = CABasicAnimation(keyPath: "opacity")
         fade.fromValue = 1
         fade.toValue = 0
@@ -669,7 +693,9 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
         Self.returnSample = [:]
     }
     private func sampleReturn(_ layer: CALayer, started: CFTimeInterval) {
+        let metadata = Self.returnSample
         resetReturnProbe()
+        Self.returnSample = metadata
         Self.returnSample["available"] = 1
         returnProbeLayer = layer
         returnProbeStart = started
@@ -718,7 +744,7 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
                     "fps": gaps.isEmpty ? 0 : 1000*Double(gaps.count)/gaps.reduce(0,+)]
         }
         let m = trace.snapshot()
-        return ["returnSample":returnSample, "returnMode":referenceLift ? "web" : "hybrid", "liftPath":"signal", "device":deviceName, "streamPrepared":streamPrepared, "coreAnimationCard":nativeFace, "fusedCard":fusedCard,
+        return ["returnSample":returnSample, "returnMode":referenceLift ? "hybrid78" : "hybrid79", "liftPath":"signal", "device":deviceName, "streamPrepared":streamPrepared, "coreAnimationCard":nativeFace, "fusedCard":fusedCard,
                 "firstRequestMs":m.firstRequestMs, "firstEncodeMs":m.firstEncodeMs, "firstGPUStartMs":m.firstGPUStartMs,
                 "preparedSurface":preallocated, "faceReadyMs":firstFaceMs,
                 "primeAtStartMs":primeAtStartMs, "firstGPUEndMs":m.firstGPUEndMs,
@@ -794,6 +820,12 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
         }
         if op == "stop" {
             if token == active {
+                #if DEBUG && targetEnvironment(simulator)
+                if let posted = body["returnSent79"] as? Double {
+                    let delivery = Date().timeIntervalSince1970*1000 - posted
+                    if delivery >= 0 && delivery < 2000 { Self.returnSample["ipcMs"] = delivery }
+                }
+                #endif
                 let image = playingReturn, visible = host?.frame
                 stop()
                 if let image, let visible, body["restore77"] as? String == image.key {
@@ -923,7 +955,13 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
         let photo = cachedReturn
         stop()
         if let photo, body["returnKey77"] as? String == photo.key {
-            playingReturn = photo
+            if body["returnCrop79"] != nil || body["returnTarget79"] != nil {
+                playingReturn = photo.slice(body["returnCrop79"], to: rect(body["returnTarget79"], in:web), in:web.bounds)
+            } else {
+                var frame = photo
+                frame.stationary = body["returnPanel79"] as? Bool == true
+                playingReturn = frame
+            }
         }
         active = token
         let container = UIView(frame: web.convert(bounds, to: parent))
@@ -965,6 +1003,13 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
         Self.streamPrepared = stream?.data.count == seeds.count
         resetReturnProbe()
         Self.returnSample["available"] = playingReturn == nil ? 0 : 1
+        if let reason = body["returnReason79"] as? Int, (0...13).contains(reason) {
+            Self.returnSample["source"] = Double(reason)
+        }
+        if let frame = playingReturn {
+            Self.returnSample["regionHeight"] = Double(frame.rect.height)
+            Self.returnSample["stationary"] = frame.stationary ? 1 : 0
+        }
         Self.reportGeneration = pass.generation
         Self.nativeFace = false
         Self.fusedCard = false

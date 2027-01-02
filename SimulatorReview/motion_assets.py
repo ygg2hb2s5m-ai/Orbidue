@@ -35,16 +35,19 @@ for name,digest in manifest['expected'].items():
         raise ValueError('Source mismatch: '+name)
 print('All',len(assets),'assets and all Web files verified.')
 
-# Keep the verified review app as the reference. Only the app script
-# differs on the deployed site. Pin that public file for reproducibility.
+# Run the two consecutive published clients in the same host, alternating
+# launch order per cover. Keep the existing asset set unchanged.
 html=(web/'index.html').read_text()
 for original in ('Host.css','Orbidue.js'):
     reference='Reference73'+Path(original).suffix
-    (web/reference).write_bytes((web/original).read_bytes())
     assert html.count('"'+original+'"')==1
     html=html.replace('"'+original+'"','"'+reference+'"')
 (web/'Reference73.html').write_text(html)
-candidate,script=read('Orbidue-6e14674509ba.js',
-                      '6e14674509ba52e2c3e262dbc3b044a0f6dc21f71d121b695dfa78c881d50ae5')
-(web/'Orbidue.js').write_bytes(script)
-print('Verified public candidate',candidate)
+(web/'Reference73.css').write_bytes((web/'Host.css').read_bytes())
+for target,digest in [
+    ('Reference73.js','6e14674509ba52e2c3e262dbc3b044a0f6dc21f71d121b695dfa78c881d50ae5'),
+    ('Orbidue.js','85473efa846e9fab39dc3f5127ee4fae9addb2c949b4977806d2810616e89918'),
+]:
+    name,script=read('Orbidue-'+digest[:12]+'.js',digest)
+    (web/target).write_bytes(script)
+    print('Verified',target,name)
