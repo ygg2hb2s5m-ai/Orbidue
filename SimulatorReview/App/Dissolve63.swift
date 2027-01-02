@@ -216,6 +216,8 @@ private final class ReadySurface69: @unchecked Sendable {
 private final class FrameTrace70: @unchecked Sendable {
     struct Samples {
         var presented = [Double](), completed = [Double](), errors = 0
+        var firstErrorCode = 0, firstErrorStatus = 0
+        var firstErrorRequestMs = -1.0
         var drawableMs = [Double](), gpuMs = [Double]()
         var drawableRequestAtMs = [Double](), completionLagMs = [Double]()
         var frameGate = "none"
@@ -258,6 +260,10 @@ private final class MetalPass: DissolvePass {
     #endif
     let generation = UUID()
     var layer: CALayer { surface }
+    // Each pass owns its own fence. Neither rendering nor UI waits on it.
+    // The first entry covers a worker that may be inside nextDrawable.
+    // The second entry, per committed frame, outlives its encoding scope.
+    let draining = DispatchGroup()
     let surface: CAMetalLayer
     // The first command that actually contains the face owns the transfer.
     // Merely starting a display link does not mean any pixels exist yet.
@@ -341,6 +347,9 @@ private final class MetalPass: DissolvePass {
     }
 
     func submit(_ ms: Double) {
+        let fence = draining
+        fence.enter()
+        defer { fence.leave() }
         let thread = Thread.current
         let end = epoch + Double(params[12]) / 1000
         // Before the snapshot arrives WebKit owns the lift. A transparent
@@ -410,6 +419,12 @@ private final class MetalPass: DissolvePass {
                 render.drawPrimitives(type: .point, vertexStart: 0, vertexCount: count*lanes)
             }
             render.endEncoding()
+            // No callbacks for an abandoned, uncommitted command. Once
+            // the command owns a fence entry, always submit it. The old
+            // host stays alive but invisible if Undo races this point.
+            guard !thread.isCancelled, CACurrentMediaTime() < end else { return }
+            fence.enter()
+            cmd.addCompletedHandler { _ in fence.leave() }
             #if DEBUG && targetEnvironment(simulator)
             let sink = trace
             let encodedFace = plate != nil && params[28] < params[10]
@@ -465,11 +480,17 @@ private final class MetalPass: DissolvePass {
                             log.completionLagMs.append((stamp - end) * 1000)
                         }
                     }
-                    else { log.errors += 1 }
+                    else {
+                        if log.errors == 0 {
+                            log.firstErrorCode = (command.error as NSError?)?.code ?? -1
+                            log.firstErrorStatus = Int(command.status.rawValue)
+                            log.firstErrorRequestMs = (requested-animationStart)*1000
+                        }
+                        log.errors += 1
+                    }
                 }
             }
             #endif
-            guard !thread.isCancelled, CACurrentMediaTime() < end else { return }
             #if DEBUG && targetEnvironment(simulator)
             queued = true
             #endif
@@ -751,6 +772,8 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
                 "firstCompletionLagMs":m.firstCompletionLagMs,
                 "nativeStopMs":nativeStopMs, "nativeStopAtMs":nativeStopAtMs,
                 "fusedFrames":m.plateDraws, "firstMetalMs":m.firstMetalMs, "cardPreparation":cardPreparation, "errors":m.errors,
+                "firstErrorCode":m.firstErrorCode, "firstErrorStatus":m.firstErrorStatus,
+                "firstErrorRequestMs":m.firstErrorRequestMs,
                 "drawableRequestAtMs":m.drawableRequestAtMs,
                 "frameGate":m.frameGate, "callbackGateDrops":m.callbackGateDrops,
                 "drawableMisses":m.drawableMisses, "completionLagMs":m.completionLagMs,
@@ -1232,15 +1255,27 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
         resolvePlate("metal")
         rendererThread?.cancel()
         rendererThread = nil
-        // Remove the Metal overlay in one hierarchy change. No need to
-        // detach the running drawable layer separately before its host.
         // Software callbacks use superlayer as their cancellation guard.
         if let display {
             display.invalidate()
             self.display = nil
             session?.layer.removeFromSuperlayer()
         }
-        host?.removeFromSuperview()
+        if let metal = session as? MetalPass, let oldHost = host {
+            // Hide on this transaction so Undo is immediate. Do not
+            // invalidate a drawable which is still owned by the GPU.
+            // Cleanup holds only this pass's view, never a successor.
+            UIView.performWithoutAnimation { oldHost.alpha = 0 }
+            metal.draining.notify(queue: .main) { [weak oldHost] in
+                oldHost?.removeFromSuperview()
+            }
+            // Bound lifetime even if the renderer or driver stalls.
+            DispatchQueue.main.asyncAfter(deadline: .now()+1.5) { [weak oldHost] in
+                oldHost?.removeFromSuperview()
+            }
+        } else {
+            host?.removeFromSuperview()
+        }
         host = nil
         session = nil
         active = ""
