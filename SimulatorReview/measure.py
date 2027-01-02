@@ -70,7 +70,7 @@ for index,pose in enumerate(poses):
                 errors.append((pose,cover,arm,'Unexpected sample page',record.get('phase')))
             if record.get('nativeMode','').startswith('metal'):
                 trace=record.get('metal',{})
-                if trace.get('liftPath') != 'signal' or trace.get('returnMode') != ('hybrid79' if reference else 'hybrid82'):
+                if trace.get('liftPath') != 'signal' or trace.get('returnMode') != ('hybrid82' if reference else 'hybrid83'):
                     errors.append((pose, cover, arm, 'Unexpected restore path'))
                 expected_gate='drawable'
                 if trace.get('frameGate')!=expected_gate:

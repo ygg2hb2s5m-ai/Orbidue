@@ -45,8 +45,8 @@ for original in ('Host.css','Orbidue.js'):
 (web/'Reference73.html').write_text(html)
 (web/'Reference73.css').write_bytes((web/'Host.css').read_bytes())
 for target,digest in [
-    ('Reference73.js','a6fce2f1655bf2e1b5b46dd97d5afe1809688d4ddc320591279fa3c44296f3ef'),
-    ('Orbidue.js','703842e0744d76f1e1897a3fe5e78cffb0af8debbe9b7599e8a0fe1cb0b50d47'),
+    ('Reference73.js','703842e0744d76f1e1897a3fe5e78cffb0af8debbe9b7599e8a0fe1cb0b50d47'),
+    ('Orbidue.js','8f9d009309575bf6942d0e7fb7fc320e28bee15fe6a969da3b668cf0c733260c'),
 ]:
     name,script=read('Orbidue-'+digest[:12]+'.js',digest)
     (web/target).write_bytes(script)

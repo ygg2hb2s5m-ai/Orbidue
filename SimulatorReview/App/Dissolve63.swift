@@ -151,6 +151,23 @@ private struct ParticleBuffers63 {
     }
 }
 
+// Metal buffers are allocated once on a preparation queue. The producer
+// never touches them after handing the complete packet to the main actor.
+// The renderer takes sole ownership of the writable guide buffers at play.
+private struct ParticleStream83: @unchecked Sendable {
+    let data: Data
+    let buffers: ParticleBuffers63?
+    let background: Bool
+
+    init?(_ text: String, pipeline: ParticlePipeline?, background: Bool) {
+        guard text.utf8.count <= 224000, let bytes = Data(base64Encoded: text),
+              (80...168000).contains(bytes.count), bytes.count % 80 == 0 else { return nil }
+        data = bytes
+        buffers = pipeline.flatMap { ParticleBuffers63($0, bytes) }
+        self.background = background
+    }
+}
+
 // Upload immutable, premultiplied pixels only while the confirmation
 // sheet is visible. Rendering owns no UIKit references or WebKit callbacks.
 private struct Face68 {
@@ -791,7 +808,39 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
     #if DEBUG && targetEnvironment(simulator)
     private static let referenceLift = ProcessInfo.processInfo.arguments.contains("-ReferenceMotion73")
     #endif
-    private var cachedStream: (data: Data, buffers: ParticleBuffers63?)?
+    private var cachedStream: ParticleStream83?
+    private var streamGeneration: UInt = 0
+
+    private func invalidateStream() {
+        streamGeneration &+= 1
+        cachedStream = nil
+    }
+
+    private func prepareStream(_ text: String, token: String, background: Bool,
+                               reply: @escaping (Any?, String?) -> Void) {
+        invalidateStream()
+        let ticket = streamGeneration
+        let prepared = pipeline
+        let accept: @MainActor @Sendable (ParticleStream83?) -> Void = { [weak self] packet in
+            guard let self, let packet, self.streamGeneration == ticket,
+                  self.warming == token, self.active != token else {
+                reply(false,nil)
+                return
+            }
+            self.cachedStream = packet
+            reply(true,nil)
+        }
+        guard background else {
+            accept(ParticleStream83(text,pipeline:prepared,background:false))
+            return
+        }
+        // Play never waits on this task. The web client retains and sends
+        // the exact seeds on a quick confirm until it sees an acknowledgement.
+        DispatchQueue.global(qos:.userInitiated).async {
+            let packet = ParticleStream83(text,pipeline:prepared,background:true)
+            DispatchQueue.main.async { accept(packet) }
+        }
+    }
     #if DEBUG && targetEnvironment(simulator)
     fileprivate static var reportGeneration: UUID?
     private static var trace = FrameTrace70()
@@ -801,6 +850,7 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
     static var streamPrepared = false, fusedCard = false
     static var preallocated = false, firstFaceMs = 0.0
     private var primeMs = 0.0
+    private static var workerStreamReady = false
     private static var primeAtStartMs = 0.0
     private static var nativeStopMs = -1.0, nativeStopAtMs = -1.0
     static func metrics() -> [String: Any] {
@@ -811,9 +861,9 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
                     "fps": gaps.isEmpty ? 0 : 1000*Double(gaps.count)/gaps.reduce(0,+)]
         }
         let m = trace.snapshot()
-        return ["returnSample":returnSample, "returnMode":referenceLift ? "hybrid79" : "hybrid82", "liftPath":"signal", "device":deviceName, "streamPrepared":streamPrepared, "coreAnimationCard":nativeFace, "fusedCard":fusedCard,
+        return ["returnSample":returnSample, "returnMode":referenceLift ? "hybrid82" : "hybrid83", "liftPath":"signal", "device":deviceName, "streamPrepared":streamPrepared, "coreAnimationCard":nativeFace, "fusedCard":fusedCard,
                 "firstRequestMs":m.firstRequestMs, "firstEncodeMs":m.firstEncodeMs, "firstGPUStartMs":m.firstGPUStartMs,
-                "maskReusedAtStart":maskHitAtStart,
+                "maskReusedAtStart":maskHitAtStart, "workerStreamReady":workerStreamReady,
                 "preparedSurface":preallocated, "faceReadyMs":firstFaceMs,
                 "primeAtStartMs":primeAtStartMs, "firstGPUEndMs":m.firstGPUEndMs,
                 "firstCompletionLagMs":m.firstCompletionLagMs,
@@ -997,13 +1047,13 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
         // Start the snapshot first. Send the seed packet while the dialog
         // is open and never wait for it if the user confirms immediately.
         if op == "stream" {
-            guard warming == token, active != token,
-                  let text = body["seeds"] as? String, text.utf8.count <= 224000,
-                  let bytes = Data(base64Encoded: text), (80...168000).contains(bytes.count),
-                  bytes.count % 80 == 0 else { replyHandler(false,nil); return }
-            let buffers = pipeline.flatMap { ParticleBuffers63($0, bytes) }
-            cachedStream = (bytes, buffers)
-            replyHandler(true,nil)
+            guard !token.isEmpty, warming == token, active != token,
+                  let text = body["seeds"] as? String, text.utf8.count <= 224000 else {
+                replyHandler(false,nil)
+                return
+            }
+            prepareStream(text,token:token,background:body["asyncStream83"] as? Bool == true,
+                          reply:replyHandler)
             return
         }
         guard op == "play", let bounds = rect(body["stage"], in: web), let parent = web.superview,
@@ -1047,7 +1097,8 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
                 playingReturn = photo.slice(body["returnCrop79"], to: rect(body["returnTarget79"], in:web), in:web.bounds)
             } else {
                 var frame = photo
-                frame.stationary = body["returnPanel79"] as? Bool == true
+                frame.stationary = body["returnPanel79"] as? Bool == true ||
+                    body["returnStill83"] as? Bool == true
                 playingReturn = frame
             }
         }
@@ -1089,6 +1140,7 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
         duration = raw[12]
         #if DEBUG && targetEnvironment(simulator)
         Self.streamPrepared = stream?.data.count == seeds.count
+        Self.workerStreamReady = Self.streamPrepared && stream?.background == true && stream?.buffers != nil
         resetReturnProbe()
         Self.returnSample["available"] = playingReturn == nil ? 0 : 1
         if let reason = body["returnReason79"] as? Int, (0...13).contains(reason) {
@@ -1360,7 +1412,7 @@ final class Dissolve63: NSObject, WKScriptMessageHandlerWithReply {
         reusedMask = false
         #endif
         readySurface = nil
-        cachedStream = nil
+        invalidateStream()
         photoTexture = nil
         maskTexture = nil
         texturesReady = nil
