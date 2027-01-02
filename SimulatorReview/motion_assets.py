@@ -44,7 +44,7 @@ for original in ('Host.css','Orbidue.js'):
     assert html.count('"'+original+'"')==1
     html=html.replace('"'+original+'"','"'+reference+'"')
 (web/'Reference73.html').write_text(html)
-candidate,script=read('Orbidue-6391fa059c72.js',
-                      '6391fa059c72339ab2abc91bccf4358315ea498b556393c36548d683344ba77c')
+candidate,script=read('Orbidue-6e14674509ba.js',
+                      '6e14674509ba52e2c3e262dbc3b044a0f6dc21f71d121b695dfa78c881d50ae5')
 (web/'Orbidue.js').write_bytes(script)
 print('Verified public candidate',candidate)
